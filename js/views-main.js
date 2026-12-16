@@ -5,6 +5,7 @@ import {
   fill,
   h, fmt, fmtDate, today, safe, toast, confirmDialog, progressBar, badge, breakdownTable, state, noSession,
 } from './ui.js';
+import { exportButtons, backupReminder } from './views-data.js';
 
 const brandLabel = (data) => (id) => data.brands.get(id)?.name ?? '(marque inconnue)';
 const locLabel = (data) => (id) => data.locations.get(id)?.code ?? '(emplacement supprimé)';
@@ -35,7 +36,7 @@ export async function homeView() {
   const header = h('div', {}, h('h1', {}, shop || 'Inventaire Optique'), h('p', { class: 'muted' }, 'Calculatrice d’inventaire'));
   if (!ses) {
     const past = (await store.listSessions())[0];
-    return h('section', {}, header,
+    return h('section', {}, header, await backupReminder(),
       h('div', { class: 'card' },
         h('h2', {}, 'Aucun inventaire en cours'),
         h('p', {}, 'Démarrez un nouvel inventaire quand vous êtes prêt à compter.'),
@@ -47,7 +48,7 @@ export async function homeView() {
   const data = await store.getSessionData(ses.id);
   const r = summarize(data);
   const left = r.locationsTotal - r.locationsCompleted;
-  return h('section', {}, header,
+  return h('section', {}, header, await backupReminder(),
     h('div', { class: 'card current' },
       h('div', { class: 'row between' }, h('h2', {}, ses.title), h('span', { class: 'badge in_progress' }, 'En cours')),
       h('p', { class: 'muted' }, fmtDate(ses.date)),
@@ -140,7 +141,7 @@ export async function sessionView(id) {
     breakdownTable('Par emplacement (terminés)', r.byLocation, locLabel(data)),
     notDone.length ? h('div', { class: 'card' }, h('h3', {}, 'Non terminés'),
       h('ul', { class: 'plain' }, notDone.map((l) => h('li', {}, `${locLabel(data)(l)} — `, badge(st.get(l)))))) : null,
-    h('p', { class: 'muted' }, 'L’export Excel et PDF arrive à la phase 3.'));
+    exportButtons(ses.id));
 }
 
 // ---------------------------------------------------------------- calculator

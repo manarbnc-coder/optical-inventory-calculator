@@ -107,12 +107,12 @@ await step('Même classification dans le même emplacement : proposition de fusi
 });
 
 await step('Modifier et supprimer une ligne avant de terminer', async () => {
-  await page.locator('table.entries tbody tr', { hasText: 'Gucci' }).locator('text=Modifier').click();
+  await page.locator('table.entries tbody tr', { hasText: 'Gucci' }).locator('button[aria-label=Modifier]').click();
   await page.fill('#qty', '7');
   await page.click('form.entry-form button[type=submit]');
   await page.waitForTimeout(150);
   assert.equal(await num('#loc-total'), 35);
-  await page.locator('table.entries tbody tr', { hasText: 'Gucci' }).locator('text=Supprimer').click();
+  await page.locator('table.entries tbody tr', { hasText: 'Gucci' }).locator('button[aria-label=Supprimer]').click();
   await okDialog();
   await page.waitForTimeout(150);
   assert.equal(await num('#loc-total'), 28);
@@ -190,7 +190,7 @@ await step('3. Rouvrir E1 : retiré des totaux, corrigé, puis de nouveau inclus
   await page.goto(URL + '#/count');
   await tile('E1').click();
   await page.waitForSelector('#qty');
-  await page.locator('table.entries tbody tr', { hasText: 'Dior' }).locator('text=Modifier').click();
+  await page.locator('table.entries tbody tr', { hasText: 'Dior' }).locator('button[aria-label=Modifier]').click();
   await page.fill('#qty', '10');
   await page.click('form.entry-form button[type=submit]');
   await page.waitForTimeout(150);

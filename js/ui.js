@@ -45,7 +45,7 @@ export function toast(msg) {
 }
 
 export function showError(err) {
-  if (err instanceof UserError) { alertDialog('Vérifiez', err.message); return; }
+  if (err instanceof UserError || err?.name === 'BackupError') { alertDialog('Vérifiez', err.message); return; }
   console.error(err);
   const b = document.getElementById('banner');
   const quota = err && (err.name === 'QuotaExceededError' || /quota/i.test(err.message || ''));
@@ -147,4 +147,15 @@ export function fill(el, ...children) {
   el.replaceChildren(...children.flat(Infinity).filter((c) => c != null && c !== false)
     .map((c) => (c instanceof Node ? c : String(c))));
   return el;
+}
+
+/** Saves bytes/text as a file on the device (never uploaded anywhere). */
+export function download(filename, content, type) {
+  const blob = content instanceof Blob ? content : new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { href: url, download: filename });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

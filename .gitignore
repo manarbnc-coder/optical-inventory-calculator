@@ -21,3 +21,6 @@ Thumbs.db
 *.optinv.json
 backup*/
 exports/
+sauvegarde*.json
+*.chiffree.json
+inventaire_*

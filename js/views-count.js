@@ -175,15 +175,15 @@ export async function locationView(locationId) {
     fill(list, 
       h('h3', {}, `Lignes (${entries.length})`),
       entries.length
-        ? h('table', { class: 'table entries' },
+        ? h('div', { class: 'table-wrap' }, h('table', { class: 'table entries' },
           h('thead', {}, h('tr', {}, h('th', {}, 'Marque'), h('th', {}, 'Cible'), h('th', {}, 'Type'), h('th', { class: 'num' }, 'Qté'), done ? null : h('th', {}, ''))),
           h('tbody', {}, entries.map((en) => h('tr', { class: editing?.id === en.id ? 'editing' : '' },
             h('td', {}, brandName(en.brandId)), h('td', {}, en.target), h('td', {}, en.type),
             h('td', { class: 'num' }, fmt(en.qty)),
             done ? null : h('td', { class: 'acts' },
-              h('button', { class: 'btn small', onclick: () => startEdit(en) }, 'Modifier'),
+              h('button', { class: 'btn small icon', 'aria-label': 'Modifier', title: 'Modifier', onclick: () => startEdit(en) }, '✎'),
               h('button', {
-                class: 'btn small danger-text', onclick: safe(async () => {
+                class: 'btn small icon danger-text', 'aria-label': 'Supprimer', title: 'Supprimer', onclick: safe(async () => {
                   const ok = await confirmDialog({ title: 'Supprimer la ligne ?', message: `${brandName(en.brandId)} · ${en.target} · ${en.type} · ${fmt(en.qty)}`, okText: 'Supprimer', danger: true });
                   if (!ok) return;
                   await store.deleteEntry(en.id);
@@ -191,8 +191,8 @@ export async function locationView(locationId) {
                   toast('Ligne supprimée');
                   await load();
                 }),
-              }, 'Supprimer'))))),
-          h('tfoot', {}, h('tr', {}, h('td', { colspan: 3 }, 'Total'), h('td', { class: 'num' }, fmt(total)), done ? null : h('td', {}))))
+              }, '✕'))))),
+          h('tfoot', {}, h('tr', {}, h('td', { colspan: 3 }, 'Total'), h('td', { class: 'num' }, fmt(total)), done ? null : h('td', {})))))
         : h('p', { class: 'muted' }, done ? 'Terminé avec zéro lunette.' : 'Aucune ligne pour l’instant.'));
     form.hidden = done;
     fill(actions, done

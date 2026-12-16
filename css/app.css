@@ -132,3 +132,11 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
   .finish-bar { bottom: 12px; }
   .toast { bottom: 40px; }
 }
+.error-text { color: var(--danger); font-weight: 600; }
+.banner.info { background: var(--primary); }
+.table-wrap { overflow-x: auto; }
+.btn.icon { width: 40px; padding: 0; font-size: 1.1rem; }
+.entries { font-size: .9rem; }
+.entries th, .entries td { padding: 8px 3px; }
+.entries td:first-child { overflow-wrap: anywhere; }
+.entries .acts .btn { margin-left: 2px; width: 36px; }

@@ -23,7 +23,12 @@ export function nameKey(s) {
     .toLowerCase().replace(/[\s\-_.'’&/]+/g, '');
 }
 export function cleanName(s) {
-  return String(s ?? '').replace(/\s+/g, ' ').trim();
+  return String(s ?? '').replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim();
+}
+export const MAX_NAME = 80;
+function checkLength(v, what) {
+  if (v.length > MAX_NAME) throw new UserError(`${what} est trop long (${MAX_NAME} caractères maximum).`);
+  return v;
 }
 /** Returns a whole number 0..MAX_QTY, or null if invalid. */
 export function parseQty(v) {
@@ -90,6 +95,7 @@ export async function addBrands(names) {
     for (const raw of names) {
       const name = cleanName(raw);
       if (!name) continue;
+      if (name.length > MAX_NAME) { skipped.push({ name, tooLong: true }); continue; }
       const key = nameKey(name);
       if (!key || keys.has(key)) { skipped.push({ name, existing: keys.get(key) }); continue; }
       const b = { id: uid(), name, archived: false, createdAt: Date.now() };
@@ -104,6 +110,7 @@ export async function addBrands(names) {
 export async function addBrand(name) {
   const clean = cleanName(name);
   if (!clean) throw new UserError('Saisissez un nom de marque.');
+  checkLength(clean, 'Le nom de la marque');
   const { added, skipped } = await addBrands([clean]);
   if (!added.length) {
     const ex = skipped[0]?.existing;
@@ -117,6 +124,7 @@ export async function addBrand(name) {
 export async function renameBrand(id, name) {
   const clean = cleanName(name);
   if (!clean) throw new UserError('Saisissez un nom de marque.');
+  checkLength(clean, 'Le nom de la marque');
   return tx('brands', 'readwrite', async (s) => {
     const all = await getAll(s.brands);
     const dup = all.find((b) => b.id !== id && nameKey(b.name) === nameKey(clean));
@@ -164,7 +172,8 @@ function validateLocation({ code, group, capacity }) {
   if (!c) throw new UserError('Saisissez un code d’emplacement (par exemple E5).');
   const cap = parseCapacity(capacity);
   if (cap === undefined) throw new UserError('La capacité doit être un nombre entier (ou vide).');
-  return { code: c, group: cleanName(group) || 'Autre', capacity: cap };
+  checkLength(c, 'Le code');
+  return { code: c, group: checkLength(cleanName(group) || 'Autre', 'Le nom du groupe'), capacity: cap };
 }
 
 async function openSessionIn(s) {
@@ -241,6 +250,7 @@ export async function restoreLocation(id) {
 export async function addClassValue(kind, value) {
   const v = cleanName(value);
   if (!v) throw new UserError('Saisissez une valeur.');
+  checkLength(v, 'La valeur');
   const st = await getSettings();
   if (st[kind].some((x) => nameKey(x) === nameKey(v))) throw new UserError(`« ${v} » existe déjà.`);
   return saveSettings({ [kind]: [...st[kind], v] });
@@ -273,7 +283,7 @@ export async function startSession({ title, date }) {
     const locs = (await getAll(s.locations)).filter((l) => !l.archived).sort(byOrder);
     if (!locs.length) throw new UserError('Aucun emplacement. Ajoutez des emplacements dans les Paramètres.');
     const ses = {
-      id: uid(), title: cleanName(title) || `Inventaire du ${date.split('-').reverse().join('/')}`, date,
+      id: uid(), title: cleanName(title).slice(0, 120) || `Inventaire du ${date.split('-').reverse().join('/')}`, date,
       createdAt: Date.now(), status: 'open', locationIds: locs.map((l) => l.id),
     };
     s.sessions.put(ses);
@@ -416,4 +426,38 @@ export async function reopenLocation(sessionId, locationId) {
     if (!ses || ses.status !== 'open') throw new UserError('Cet inventaire est clôturé et ne peut plus être modifié.');
     markInProgress(s, sessionId, locationId);
   });
+}
+
+// ---------------------------------------------------------------- backup / restore
+const DATA_STORES = ['brands', 'locations', 'sessions', 'progress', 'entries'];
+
+/** Snapshot of all data, read in ONE transaction so it is consistent. */
+export async function exportData() {
+  return tx(['meta', ...DATA_STORES], 'readonly', async (s) => {
+    const out = { settings: (await req(s.meta.get('settings'))).value };
+    for (const n of DATA_STORES) out[n] = await getAll(s[n]);
+    return out;
+  });
+}
+
+/** Replaces ALL data in one transaction: if anything fails, the current data is left untouched. */
+export async function replaceAllData(data) {
+  return tx(['meta', ...DATA_STORES], 'readwrite', async (s) => {
+    for (const n of DATA_STORES) s[n].clear();
+    const st = data.settings;
+    s.meta.put({ key: 'settings', value: { shopName: String(st.shopName || ''), targets: [...st.targets], types: [...st.types], setupDone: true } });
+    for (const n of DATA_STORES) for (const row of data[n]) s[n].put(row);
+  });
+}
+
+export async function hasInventoryData() {
+  return tx(['sessions', 'entries'], 'readonly', async (s) =>
+    (await req(s.sessions.count())) > 0 || (await req(s.entries.count())) > 0);
+}
+
+export async function getLastBackup() {
+  return (await tx('meta', 'readonly', (s) => req(s.meta.get('lastBackup'))))?.value ?? null;
+}
+export async function setLastBackup(ms = Date.now()) {
+  return tx('meta', 'readwrite', (s) => { s.meta.put({ key: 'lastBackup', value: ms }); });
 }

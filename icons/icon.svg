@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#1d4e89"/>
+  <g fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="170" cy="262" r="68"/>
+    <circle cx="342" cy="262" r="68"/>
+    <path d="M238 252q18-20 36 0"/>
+    <path d="M102 248 70 196M410 248l32-52"/>
+  </g>
+  <g fill="#fff" font-family="Arial, Helvetica, sans-serif" font-weight="700" text-anchor="middle">
+    <text x="256" y="418" font-size="64">STOCK</text>
+  </g>
+</svg>

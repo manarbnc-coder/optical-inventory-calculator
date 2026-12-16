@@ -80,3 +80,46 @@ test('decodeText falls back to Windows-1252', () => {
   assert.equal(decodeText(new Uint8Array([0x43, 0xe9, 0x6c, 0x69, 0x6e, 0x65])), 'Céline');
   assert.equal(decodeText(new TextEncoder().encode('Céline')), 'Céline');
 });
+
+// Randomized cross-check: summarize() must agree with a naive, independent count
+// for every filter combination, on many random inventories.
+test('randomized: summarize matches brute-force counting for all filter combinations', () => {
+  let seed = 12345;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const brands = ['b1', 'b2', 'b3', 'b4'], targets = ['Homme', 'Femme', 'Enfant', 'Unisexe'], types = ['Médical', 'Solaire'];
+  const statuses = ['pending', 'in_progress', 'completed'];
+  for (let run = 0; run < 300; run++) {
+    const locs = Array.from({ length: 1 + rnd(30) }, (_, i) => 'L' + i);
+    const session = { locationIds: locs };
+    const progress = locs.filter(() => rnd(4) > 0).map((id) => ({ locationId: id, status: statuses[1 + rnd(2)] }));
+    const entries = Array.from({ length: rnd(80) }, () => ({
+      locationId: rnd(10) === 0 ? 'OUTSIDE' : locs[rnd(locs.length)],
+      brandId: brands[rnd(4)], target: targets[rnd(4)], type: types[rnd(2)], qty: rnd(10) === 0 ? 0 : rnd(60),
+    }));
+    const status = (id) => progress.find((p) => p.locationId === id)?.status ?? (locs.includes(id) ? 'pending' : null);
+    for (const b of ['all', ...brands]) for (const t of ['all', ...targets]) for (const ty of ['all', ...types]) {
+      let expected = 0;
+      const usedLocs = new Set();
+      for (const e of entries) {
+        if (status(e.locationId) !== 'completed') continue;
+        if (b !== 'all' && e.brandId !== b) continue;
+        if (t !== 'all' && e.target !== t) continue;
+        if (ty !== 'all' && e.type !== ty) continue;
+        expected += e.qty;
+        usedLocs.add(e.locationId);
+      }
+      const r = summarize({ session, entries, progress, filter: { brandId: b, target: t, type: ty } });
+      assert.equal(r.total, expected);
+      for (const m of [r.byBrand, r.byTarget, r.byType, r.byLocation]) {
+        assert.equal([...m.values()].reduce((a, x) => a + x, 0), expected);
+      }
+      assert.ok([...r.byLocation.keys()].every((k) => usedLocs.has(k)));
+    }
+    // Partition: the per-brand totals add up to the overall total.
+    const all = summarize({ session, entries, progress }).total;
+    const sumBrands = brands.reduce((a, b) => a + summarize({ session, entries, progress, filter: { brandId: b } }).total, 0);
+    assert.equal(sumBrands, all);
+    const c = progressCounts(session, progress);
+    assert.equal(c.pending + c.in_progress + c.completed, locs.length);
+  }
+});

@@ -1,6 +1,9 @@
 // Paramètres : magasin, marques, emplacements, classifications ; assistant de première utilisation.
 import * as store from './store.js';
 import { parseBrandList, decodeText } from './csv.js';
+import { readFirstColumn } from './xlsx.js';
+import { backupSection } from './views-data.js';
+import { APP_VERSION } from './version.js';
 import { h, fill, fmt, safe, toast, confirmDialog, promptDialog, state } from './ui.js';
 
 async function refreshSettings() { state.settings = await store.getSettings(); }
@@ -8,6 +11,8 @@ async function refreshSettings() { state.settings = await store.getSettings(); }
 /** Montre un aperçu puis importe une liste de noms de marques (les doublons sont ignorés). */
 async function importBrandNames(names) {
   if (!names.length) throw new store.UserError('Aucun nom de marque trouvé.');
+  const tooLong = names.filter((n) => store.cleanName(n).length > store.MAX_NAME);
+  names = names.filter((n) => store.cleanName(n).length <= store.MAX_NAME);
   const existing = new Set((await store.listBrands()).map((b) => store.nameKey(b.name)));
   const seen = new Set();
   const fresh = [], dups = [];
@@ -22,7 +27,8 @@ async function importBrandNames(names) {
     message: [
       `${fresh.length} nouvelle(s) marque(s) : ${fresh.slice(0, 12).join(', ')}${fresh.length > 12 ? '…' : ''}`,
       dups.length ? `${dups.length} doublon(s) ignoré(s) : ${dups.slice(0, 8).join(', ')}${dups.length > 8 ? '…' : ''}` : 'Aucun doublon.',
-    ],
+      tooLong.length ? `${tooLong.length} nom(s) trop long(s) ignoré(s) (plus de ${store.MAX_NAME} caractères).` : null,
+    ].filter(Boolean),
     okText: `Importer ${fresh.length}`,
   });
   if (!ok) return 0;
@@ -34,13 +40,21 @@ async function importBrandNames(names) {
 function brandImportControls(onDone) {
   const area = h('textarea', { rows: 4, placeholder: 'Collez une marque par ligne\nRay-Ban\nDior\nGucci' });
   const file = h('input', {
-    type: 'file', accept: '.csv,.txt,text/csv,text/plain', onchange: safe(async () => {
+    type: 'file', accept: '.csv,.txt,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', onchange: safe(async () => {
       const f = file.files[0];
       file.value = '';
       if (!f) return;
-      if (/\.xlsx?$/i.test(f.name)) throw new store.UserError("L'import Excel (.xlsx) arrive à la phase 3. Pour l'instant, enregistrez le fichier en CSV.");
-      if (f.size > 2_000_000) throw new store.UserError('Fichier trop volumineux pour une liste de marques.');
-      const names = parseBrandList(decodeText(new Uint8Array(await f.arrayBuffer())));
+      if (f.size > 5_000_000) throw new store.UserError('Fichier trop volumineux pour une liste de marques.');
+      if (/\.xls$/i.test(f.name)) throw new store.UserError('Ancien format Excel (.xls) non pris en charge. Enregistrez le fichier en .xlsx ou .csv.');
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      let names;
+      if (/\.xlsx$/i.test(f.name)) {
+        try { names = await readFirstColumn(bytes); } catch (err) { throw new store.UserError(`Fichier Excel illisible : ${err.message}`); }
+        const head = (names[0] || '').toLowerCase();
+        if (['marque', 'marques', 'brand', 'brands', 'nom', 'name'].includes(head)) names = names.slice(1);
+      } else {
+        names = parseBrandList(decodeText(bytes));
+      }
       if (await importBrandNames(names)) await onDone();
     }),
   });
@@ -53,8 +67,8 @@ function brandImportControls(onDone) {
           if (await importBrandNames(parseBrandList(area.value))) { area.value = ''; await onDone(); }
         }),
       }, 'Ajouter la liste'),
-      h('label', { class: 'btn file-btn' }, 'Importer un fichier CSV', file)),
-    h('p', { class: 'muted small' }, 'Fichier CSV : la première colonne est utilisée. Une ligne d’en-tête « Marque » est ignorée.'));
+      h('label', { class: 'btn file-btn' }, 'Importer un fichier Excel ou CSV', file)),
+    h('p', { class: 'muted small' }, 'Fichier Excel (.xlsx) ou CSV : la première colonne de la première feuille est utilisée. Une ligne d’en-tête « Marque » est ignorée.'));
 }
 
 // ---------------------------------------------------------------- premier lancement
@@ -101,14 +115,13 @@ export async function settingsView() {
     link('#/settings/brands', 'Marques', `${nb} active(s)`),
     link('#/settings/locations', 'Emplacements', `${nl} actif(s)`),
     link('#/settings/classes', 'Classifications', `${state.settings.targets.join(', ')} · ${state.settings.types.join(', ')}`),
-    h('div', { class: 'card' },
-      h('h3', {}, 'Sauvegarde et restauration'),
-      h('p', { class: 'muted' }, 'La sauvegarde manuelle (avec chiffrement facultatif) arrive à la phase 3.')),
+    await backupSection(),
     h('div', { class: 'card notice' },
       h('h3', {}, 'Confidentialité et sécurité'),
       h('p', {}, 'Toutes les données d’inventaire restent sur cet appareil. Rien n’est envoyé sur Internet : ni compte, ni cloud, ni statistiques.'),
       h('p', {}, h('b', {}, 'Important : '), 'l’application n’a pas de mot de passe. Toute personne qui a accès au téléphone déverrouillé peut voir et modifier l’inventaire. Le stockage local du navigateur n’est pas chiffré par l’application : protégez le téléphone avec un verrouillage d’écran.'),
-      h('p', {}, 'Effacer les données du navigateur ou désinstaller l’application supprime l’inventaire. Faites des sauvegardes régulières.')));
+      h('p', {}, 'Effacer les données du navigateur ou désinstaller l’application supprime l’inventaire. Faites des sauvegardes régulières.')),
+    h('p', { class: 'muted small center' }, `Version ${APP_VERSION}`));
 }
 
 // ---------------------------------------------------------------- marques
