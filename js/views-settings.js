@@ -1,0 +1,301 @@
+// Paramètres : magasin, marques, emplacements, classifications ; assistant de première utilisation.
+import * as store from './store.js';
+import { parseBrandList, decodeText } from './csv.js';
+import { h, fill, fmt, safe, toast, confirmDialog, promptDialog, state } from './ui.js';
+
+async function refreshSettings() { state.settings = await store.getSettings(); }
+
+/** Montre un aperçu puis importe une liste de noms de marques (les doublons sont ignorés). */
+async function importBrandNames(names) {
+  if (!names.length) throw new store.UserError('Aucun nom de marque trouvé.');
+  const existing = new Set((await store.listBrands()).map((b) => store.nameKey(b.name)));
+  const seen = new Set();
+  const fresh = [], dups = [];
+  for (const n of names) {
+    const k = store.nameKey(n);
+    if (!k) continue;
+    if (existing.has(k) || seen.has(k)) dups.push(n); else { fresh.push(n); seen.add(k); }
+  }
+  if (!fresh.length) throw new store.UserError(`Les ${dups.length} marque(s) existent déjà. Rien à importer.`);
+  const ok = await confirmDialog({
+    title: 'Importer des marques',
+    message: [
+      `${fresh.length} nouvelle(s) marque(s) : ${fresh.slice(0, 12).join(', ')}${fresh.length > 12 ? '…' : ''}`,
+      dups.length ? `${dups.length} doublon(s) ignoré(s) : ${dups.slice(0, 8).join(', ')}${dups.length > 8 ? '…' : ''}` : 'Aucun doublon.',
+    ],
+    okText: `Importer ${fresh.length}`,
+  });
+  if (!ok) return 0;
+  const { added } = await store.addBrands(fresh);
+  toast(`${added.length} marque(s) importée(s)`);
+  return added.length;
+}
+
+function brandImportControls(onDone) {
+  const area = h('textarea', { rows: 4, placeholder: 'Collez une marque par ligne\nRay-Ban\nDior\nGucci' });
+  const file = h('input', {
+    type: 'file', accept: '.csv,.txt,text/csv,text/plain', onchange: safe(async () => {
+      const f = file.files[0];
+      file.value = '';
+      if (!f) return;
+      if (/\.xlsx?$/i.test(f.name)) throw new store.UserError("L'import Excel (.xlsx) arrive à la phase 3. Pour l'instant, enregistrez le fichier en CSV.");
+      if (f.size > 2_000_000) throw new store.UserError('Fichier trop volumineux pour une liste de marques.');
+      const names = parseBrandList(decodeText(new Uint8Array(await f.arrayBuffer())));
+      if (await importBrandNames(names)) await onDone();
+    }),
+  });
+  return h('div', { class: 'card' },
+    h('h3', {}, 'Ajouter plusieurs marques'),
+    area,
+    h('div', { class: 'row wrap' },
+      h('button', {
+        class: 'btn', type: 'button', onclick: safe(async () => {
+          if (await importBrandNames(parseBrandList(area.value))) { area.value = ''; await onDone(); }
+        }),
+      }, 'Ajouter la liste'),
+      h('label', { class: 'btn file-btn' }, 'Importer un fichier CSV', file)),
+    h('p', { class: 'muted small' }, 'Fichier CSV : la première colonne est utilisée. Une ligne d’en-tête « Marque » est ignorée.'));
+}
+
+// ---------------------------------------------------------------- premier lancement
+export async function setupView() {
+  const shop = h('input', { type: 'text', id: 'shop-name', value: state.settings.shopName, placeholder: 'ex. Optique du Centre' });
+  const count = h('p', { class: 'muted' });
+  const showCount = async () => { count.textContent = `${(await store.listBrands()).length} marque(s) enregistrée(s).`; };
+  await showCount();
+  const locs = (await store.listLocations()).filter((l) => !l.archived);
+  return h('section', {},
+    h('h1', {}, 'Bienvenue'),
+    h('p', {}, 'Configuration rapide. Tout pourra être modifié plus tard dans les Paramètres.'),
+    h('div', { class: 'card' }, h('h3', {}, '1. Nom du magasin (facultatif)'), shop),
+    h('div', { class: 'card' }, h('h3', {}, '2. Marques'), count, brandImportControls(showCount)),
+    h('div', { class: 'card' }, h('h3', {}, '3. Emplacements'),
+      h('p', {}, `${locs.length} emplacements prêts : E1–E4 (40 positions chacune) et les tiroirs D1–D6 avec les sections S1–S4 (24 positions chacune).`),
+      h('p', { class: 'muted' }, 'Ajoutez, renommez ou supprimez des emplacements dans Paramètres › Emplacements.')),
+    h('button', {
+      class: 'btn primary big', id: 'finish-setup', onclick: safe(async () => {
+        await store.saveSettings({ shopName: store.cleanName(shop.value), setupDone: true });
+        await refreshSettings();
+        location.hash = '#/';
+      }),
+    }, 'Terminer la configuration'));
+}
+
+// ---------------------------------------------------------------- menu des paramètres
+export async function settingsView() {
+  const shop = h('input', { type: 'text', value: state.settings.shopName, placeholder: 'Nom du magasin' });
+  const nb = (await store.listBrands()).filter((b) => !b.archived).length;
+  const nl = (await store.listLocations()).filter((l) => !l.archived).length;
+  const link = (href, title, sub) => h('a', { class: 'card link-row', href }, h('b', {}, title), h('span', { class: 'muted' }, sub), h('span', { class: 'chev' }, '›'));
+  return h('section', {},
+    h('h1', {}, 'Paramètres'),
+    h('form', {
+      class: 'card', onsubmit: safe(async (e) => {
+        e.preventDefault();
+        await store.saveSettings({ shopName: store.cleanName(shop.value) });
+        await refreshSettings();
+        toast('Nom du magasin enregistré');
+      }),
+    }, h('label', { class: 'field' }, h('span', {}, 'Nom du magasin (affiché sur les rapports)'), shop),
+    h('button', { class: 'btn', type: 'submit' }, 'Enregistrer')),
+    link('#/settings/brands', 'Marques', `${nb} active(s)`),
+    link('#/settings/locations', 'Emplacements', `${nl} actif(s)`),
+    link('#/settings/classes', 'Classifications', `${state.settings.targets.join(', ')} · ${state.settings.types.join(', ')}`),
+    h('div', { class: 'card' },
+      h('h3', {}, 'Sauvegarde et restauration'),
+      h('p', { class: 'muted' }, 'La sauvegarde manuelle (avec chiffrement facultatif) arrive à la phase 3.')),
+    h('div', { class: 'card notice' },
+      h('h3', {}, 'Confidentialité et sécurité'),
+      h('p', {}, 'Toutes les données d’inventaire restent sur cet appareil. Rien n’est envoyé sur Internet : ni compte, ni cloud, ni statistiques.'),
+      h('p', {}, h('b', {}, 'Important : '), 'l’application n’a pas de mot de passe. Toute personne qui a accès au téléphone déverrouillé peut voir et modifier l’inventaire. Le stockage local du navigateur n’est pas chiffré par l’application : protégez le téléphone avec un verrouillage d’écran.'),
+      h('p', {}, 'Effacer les données du navigateur ou désinstaller l’application supprime l’inventaire. Faites des sauvegardes régulières.')));
+}
+
+// ---------------------------------------------------------------- marques
+export async function brandsView() {
+  const root = h('section', {});
+  const search = h('input', { type: 'search', placeholder: 'Rechercher une marque…', 'aria-label': 'Rechercher' });
+  const list = h('div', {});
+  const name = h('input', { type: 'text', id: 'new-brand', placeholder: 'Nom de la marque', autocomplete: 'off' });
+
+  async function draw() {
+    const brands = await store.listBrands();
+    const q = store.nameKey(search.value);
+    const shown = brands.filter((b) => !q || store.nameKey(b.name).includes(q));
+    const row = (b) => h('li', { class: 'list-row' + (b.archived ? ' archived' : '') },
+      h('span', { class: 'grow' }, b.name, b.archived ? h('small', { class: 'muted' }, ' (archivée)') : null),
+      b.archived
+        ? h('button', { class: 'btn small', onclick: safe(async () => { await store.restoreBrand(b.id); toast('Marque restaurée'); await draw(); }) }, 'Restaurer')
+        : [
+          h('button', {
+            class: 'btn small', onclick: safe(async () => {
+              const v = await promptDialog({ title: 'Renommer la marque', label: 'Nom de la marque', value: b.name });
+              if (v == null) return;
+              await store.renameBrand(b.id, v);
+              toast('Marque renommée');
+              await draw();
+            }),
+          }, 'Renommer'),
+          h('button', {
+            class: 'btn small danger-text', onclick: safe(async () => {
+              const ok = await confirmDialog({
+                title: `Supprimer « ${b.name} » ?`,
+                message: 'Si cette marque a déjà été comptée, elle sera archivée (masquée) afin de conserver l’historique des inventaires.',
+                okText: 'Supprimer', danger: true,
+              });
+              if (!ok) return;
+              const r = await store.removeBrand(b.id);
+              toast(r === 'archived' ? 'Marque archivée (utilisée dans des inventaires)' : 'Marque supprimée');
+              await draw();
+            }),
+          }, 'Supprimer'),
+        ]);
+    fill(list, 
+      h('p', { class: 'muted' }, `${brands.filter((b) => !b.archived).length} marque(s) active(s)`),
+      shown.length ? h('ul', { class: 'plain card' }, shown.map(row)) : h('p', { class: 'muted' }, 'Aucune marque.'));
+  }
+  search.addEventListener('input', safe(draw));
+  await draw();
+  root.append(
+    h('a', { class: 'back', href: '#/settings' }, '‹ Paramètres'),
+    h('h1', {}, 'Marques'),
+    h('form', {
+      class: 'card row', onsubmit: safe(async (e) => {
+        e.preventDefault();
+        const b = await store.addBrand(name.value);
+        name.value = '';
+        toast(`« ${b.name} » ajoutée`);
+        await draw();
+      }),
+    }, name, h('button', { class: 'btn primary', type: 'submit' }, 'Ajouter')),
+    brandImportControls(draw),
+    search, list);
+  return root;
+}
+
+// ---------------------------------------------------------------- emplacements
+function locationDialogFields(loc, groups) {
+  const code = h('input', { type: 'text', value: loc?.code || '', placeholder: 'ex. E5 ou D7-S1', autocomplete: 'off' });
+  const group = h('input', { type: 'text', value: loc?.group || '', placeholder: 'ex. Exposition, Tiroir D7, Vitrine', list: 'groups' });
+  const cap = h('input', { type: 'text', inputmode: 'numeric', value: loc?.capacity ?? '', placeholder: 'ex. 24' });
+  const dl = h('datalist', { id: 'groups' }, groups.map((g) => h('option', { value: g })));
+  return { code, group, cap, dl };
+}
+
+export async function locationsView() {
+  const root = h('section', {});
+  const list = h('div', {});
+  let groups = [];
+
+  async function editDialog(loc) {
+    const f = locationDialogFields(loc, groups);
+    const dlg = h('dialog', { class: 'dialog' });
+    const done = new Promise((resolve) => {
+      const close = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+      dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(null); });
+      dlg.append(h('h2', {}, loc ? `Modifier ${loc.code}` : 'Nouvel emplacement'),
+        h('form', { onsubmit: (e) => { e.preventDefault(); close({ code: f.code.value, group: f.group.value, capacity: f.cap.value }); } },
+          h('label', { class: 'field' }, h('span', {}, 'Code'), f.code),
+          h('label', { class: 'field' }, h('span', {}, 'Groupe / zone'), f.group, f.dl),
+          h('label', { class: 'field' }, h('span', {}, 'Capacité estimée (positions, facultatif)'), f.cap),
+          h('p', { class: 'muted small' }, 'La capacité est indicative : elle ne limite jamais la quantité de lunettes.'),
+          h('div', { class: 'row end' },
+            h('button', { type: 'button', class: 'btn', onclick: () => close(null) }, 'Annuler'),
+            h('button', { type: 'submit', class: 'btn primary' }, 'Enregistrer'))));
+    });
+    document.body.append(dlg);
+    dlg.showModal();
+    f.code.focus();
+    return done;
+  }
+
+  async function draw() {
+    const locs = await store.listLocations();
+    groups = [...new Set(locs.map((l) => l.group))];
+    const active = locs.filter((l) => !l.archived);
+    const archived = locs.filter((l) => l.archived);
+    const byGroup = new Map();
+    for (const l of active) { if (!byGroup.has(l.group)) byGroup.set(l.group, []); byGroup.get(l.group).push(l); }
+    fill(list, 
+      h('p', { class: 'muted' }, `${active.length} emplacement(s) actif(s)`),
+      [...byGroup].map(([g, ls]) => h('div', { class: 'card' }, h('h3', {}, g),
+        h('ul', { class: 'plain' }, ls.map((l) => h('li', { class: 'list-row' },
+          h('b', { class: 'grow' }, l.code, h('small', { class: 'muted' }, l.capacity != null ? ` · ${l.capacity} positions` : '')),
+          h('button', {
+            class: 'btn small', onclick: safe(async () => {
+              const v = await editDialog(l);
+              if (!v) return;
+              await store.updateLocation(l.id, v);
+              toast('Emplacement enregistré');
+              await draw();
+            }),
+          }, 'Modifier'),
+          h('button', {
+            class: 'btn small danger-text', onclick: safe(async () => {
+              const ok = await confirmDialog({
+                title: `Supprimer ${l.code} ?`,
+                message: 'Il ne sera plus proposé pour les comptages. S’il apparaît dans d’anciens inventaires, il est archivé pour conserver l’historique.',
+                okText: 'Supprimer', danger: true,
+              });
+              if (!ok) return;
+              const r = await store.removeLocation(l.id);
+              toast(r === 'archived' ? `${l.code} archivé` : `${l.code} supprimé`);
+              await draw();
+            }),
+          }, 'Supprimer')))))),
+      archived.length ? h('div', { class: 'card' }, h('h3', {}, 'Archivés'),
+        h('ul', { class: 'plain' }, archived.map((l) => h('li', { class: 'list-row archived' },
+          h('span', { class: 'grow' }, `${l.code} (${l.group})`),
+          h('button', { class: 'btn small', onclick: safe(async () => { await store.restoreLocation(l.id); toast(`${l.code} restauré`); await draw(); }) }, 'Restaurer'))))) : null);
+  }
+  await draw();
+  root.append(
+    h('a', { class: 'back', href: '#/settings' }, '‹ Paramètres'),
+    h('h1', {}, 'Emplacements'),
+    h('p', { class: 'muted' }, 'Les nouveaux emplacements sont aussi ajoutés à l’inventaire en cours.'),
+    h('button', {
+      class: 'btn primary', id: 'add-location', onclick: safe(async () => {
+        const v = await editDialog(null);
+        if (!v) return;
+        const l = await store.addLocation(v);
+        toast(`${l.code} ajouté`);
+        await draw();
+      }),
+    }, '+ Ajouter un emplacement'),
+    list);
+  return root;
+}
+
+// ---------------------------------------------------------------- classifications
+export async function classesView() {
+  const root = h('section', {});
+  const body = h('div', {});
+  const block = (kind, title) => {
+    const input = h('input', { type: 'text', placeholder: 'Nouvelle valeur' });
+    return h('div', { class: 'card' }, h('h3', {}, title),
+      h('ul', { class: 'plain' }, state.settings[kind].map((v) => h('li', { class: 'list-row' },
+        h('span', { class: 'grow' }, v),
+        h('button', {
+          class: 'btn small danger-text', onclick: safe(async () => {
+            if (!(await confirmDialog({ title: `Retirer « ${v} » ?`, message: 'Les inventaires passés gardent cette valeur.', okText: 'Retirer', danger: true }))) return;
+            await store.removeClassValue(kind, v);
+            await refreshSettings();
+            draw();
+          }),
+        }, 'Retirer')))),
+      h('form', {
+        class: 'row', onsubmit: safe(async (e) => {
+          e.preventDefault();
+          await store.addClassValue(kind, input.value);
+          await refreshSettings();
+          draw();
+        }),
+      }, input, h('button', { class: 'btn', type: 'submit' }, 'Ajouter')));
+  };
+  const draw = () => fill(body, block('targets', 'Cibles'), block('types', 'Types'));
+  draw();
+  root.append(h('a', { class: 'back', href: '#/settings' }, '‹ Paramètres'), h('h1', {}, 'Classifications'), body);
+  return root;
+}
+
+export { fmt };

@@ -1,0 +1,214 @@
+// Home, new inventory, history and calculator screens.
+import * as store from './store.js';
+import { summarize, statusMap } from './calc.js';
+import {
+  fill,
+  h, fmt, fmtDate, today, safe, toast, confirmDialog, progressBar, badge, breakdownTable, state, noSession,
+} from './ui.js';
+
+const brandLabel = (data) => (id) => data.brands.get(id)?.name ?? '(marque inconnue)';
+const locLabel = (data) => (id) => data.locations.get(id)?.code ?? '(emplacement supprimé)';
+
+async function closeInventory(ses) {
+  const data = await store.getSessionData(ses.id);
+  const r = summarize(data);
+  const left = r.locationsTotal - r.locationsCompleted;
+  const ok = await confirmDialog({
+    title: 'Clôturer cet inventaire ?',
+    message: left
+      ? [`${left} emplacement(s) ne sont pas terminés. L’inventaire sera conservé dans l’Historique marqué INCOMPLET, et ces emplacements ne seront pas comptés.`,
+        'Un inventaire clôturé ne peut plus être modifié.']
+      : ['Tous les emplacements sont terminés. L’inventaire sera conservé dans l’Historique et ne pourra plus être modifié.'],
+    okText: left ? 'Clôturer (incomplet)' : 'Clôturer l’inventaire',
+    danger: left > 0,
+  });
+  if (!ok) return false;
+  await store.closeSession(ses.id);
+  toast('Inventaire clôturé et conservé dans l’Historique');
+  return true;
+}
+
+// ---------------------------------------------------------------- home
+export async function homeView() {
+  const ses = await store.getOpenSession();
+  const shop = state.settings.shopName;
+  const header = h('div', {}, h('h1', {}, shop || 'Inventaire Optique'), h('p', { class: 'muted' }, 'Calculatrice d’inventaire'));
+  if (!ses) {
+    const past = (await store.listSessions())[0];
+    return h('section', {}, header,
+      h('div', { class: 'card' },
+        h('h2', {}, 'Aucun inventaire en cours'),
+        h('p', {}, 'Démarrez un nouvel inventaire quand vous êtes prêt à compter.'),
+        h('a', { class: 'btn primary big', href: '#/new' }, 'Nouvel inventaire')),
+      past ? h('div', { class: 'card' }, h('h3', {}, 'Dernier inventaire'),
+        h('p', {}, `${past.title} · ${fmtDate(past.date)}`),
+        h('a', { class: 'btn', href: `#/history/${past.id}` }, 'Voir le rapport')) : null);
+  }
+  const data = await store.getSessionData(ses.id);
+  const r = summarize(data);
+  const left = r.locationsTotal - r.locationsCompleted;
+  return h('section', {}, header,
+    h('div', { class: 'card current' },
+      h('div', { class: 'row between' }, h('h2', {}, ses.title), h('span', { class: 'badge in_progress' }, 'En cours')),
+      h('p', { class: 'muted' }, fmtDate(ses.date)),
+      progressBar(r.locationsCompleted, r.locationsTotal),
+      h('p', {}, h('b', {}, `${r.locationsCompleted} sur ${r.locationsTotal}`), ' emplacements terminés · ', h('b', {}, String(left)), ' restant(s)'),
+      h('div', { class: 'big-total' }, h('span', {}, 'Total confirmé'), h('b', { id: 'home-total' }, fmt(r.total)), h('span', {}, 'lunettes dans les emplacements terminés')),
+      h('div', { class: 'stats' }, state.settings.types.map((t) =>
+        h('div', { class: 'stat' }, h('b', {}, fmt(r.byType.get(t) || 0)), h('span', {}, t)))),
+      h('div', { class: 'row wrap' },
+        h('a', { class: 'btn primary big', href: '#/count' }, 'Continuer le comptage'),
+        h('a', { class: 'btn big', href: '#/calc' }, 'Calculatrice'))),
+    h('div', { class: 'card' },
+      h('h3', {}, 'Terminer l’inventaire'),
+      h('p', { class: 'muted' }, 'Quand tous les emplacements sont comptés, clôturez l’inventaire pour le conserver dans l’Historique.'),
+      h('button', {
+        class: 'btn', onclick: safe(async () => { if (await closeInventory(ses)) location.hash = `#/history/${ses.id}`; }),
+      }, 'Clôturer l’inventaire')));
+}
+
+// ---------------------------------------------------------------- new inventory
+export async function newView() {
+  const open = await store.getOpenSession();
+  const title = h('input', { type: 'text', id: 'ses-title', placeholder: 'ex. Inventaire de fin d’année' });
+  const date = h('input', { type: 'date', id: 'ses-date', value: today() });
+  const locCount = (await store.listLocations()).filter((l) => !l.archived).length;
+  const form = h('form', {
+    class: 'card', onsubmit: safe(async (e) => {
+      e.preventDefault();
+      const cur = await store.getOpenSession();
+      if (cur && !(await closeInventory(cur))) return;
+      const ses = await store.startSession({ title: title.value, date: date.value });
+      toast(`Inventaire « ${ses.title} » démarré`);
+      location.hash = '#/count';
+    }),
+  },
+  h('label', { class: 'field' }, h('span', {}, 'Titre (facultatif)'), title),
+  h('label', { class: 'field' }, h('span', {}, 'Date'), date),
+  h('p', { class: 'muted' }, `${locCount} emplacements seront comptés. Les inventaires précédents restent dans l’Historique.`),
+  h('button', { type: 'submit', class: 'btn primary big' }, open ? 'Clôturer l’actuel et démarrer' : 'Démarrer l’inventaire'));
+
+  let warn = null;
+  if (open) {
+    const r = summarize(await store.getSessionData(open.id));
+    warn = h('div', { class: 'card warn-card' },
+      h('h3', {}, 'Un inventaire est déjà en cours'),
+      h('p', {}, `« ${open.title} » — ${r.locationsCompleted} sur ${r.locationsTotal} emplacements terminés.`),
+      h('p', {}, 'Démarrer un nouvel inventaire le clôturera d’abord (il reste dans l’Historique).'),
+      h('a', { class: 'btn primary', href: '#/count' }, 'Continuer l’inventaire en cours'));
+  }
+  return h('section', {}, h('h1', {}, 'Nouvel inventaire'), warn, form);
+}
+
+// ---------------------------------------------------------------- history
+export async function historyView() {
+  const list = await store.listSessions();
+  if (!list.length) return h('section', {}, h('h1', {}, 'Historique'), h('p', { class: 'muted' }, 'Aucun inventaire pour l’instant.'));
+  const rows = [];
+  for (const ses of list) {
+    const r = summarize(await store.getSessionData(ses.id));
+    const complete = r.locationsCompleted === r.locationsTotal;
+    rows.push(h('a', { class: 'card session-row', href: `#/history/${ses.id}` },
+      h('div', { class: 'row between' }, h('b', {}, ses.title),
+        ses.status === 'open' ? h('span', { class: 'badge in_progress' }, 'En cours')
+          : h('span', { class: `badge ${complete ? 'completed' : 'incomplete'}` }, complete ? 'Clôturé' : 'Clôturé · incomplet')),
+      h('div', { class: 'row between muted' }, h('span', {}, fmtDate(ses.date)),
+        h('span', {}, `${fmt(r.total)} lunettes · ${r.locationsCompleted}/${r.locationsTotal} emplacements`))));
+  }
+  return h('section', {}, h('h1', {}, 'Historique et rapports'), rows);
+}
+
+export async function sessionView(id) {
+  const data = await store.getSessionData(id);
+  if (!data) return h('section', {}, h('h1', {}, 'Inventaire introuvable'));
+  const { session: ses } = data;
+  const r = summarize(data);
+  const st = statusMap(ses, data.progress);
+  const notDone = ses.locationIds.filter((l) => st.get(l) !== 'completed');
+  return h('section', {},
+    h('a', { class: 'back', href: '#/history' }, '‹ Historique'),
+    h('h1', {}, ses.title),
+    h('p', { class: 'muted' }, `${fmtDate(ses.date)} · ${ses.status === 'open' ? 'Inventaire EN COURS' : 'Inventaire clôturé (lecture seule)'}`),
+    notDone.length ? h('div', { class: 'card warn-card' },
+      h('b', {}, `Incomplet : ${notDone.length} emplacement(s) non terminé(s) — non inclus dans les totaux.`)) : null,
+    h('div', { class: 'card' },
+      h('div', { class: 'big-total' }, h('span', {}, 'Total confirmé'), h('b', {}, fmt(r.total)), h('span', {}, 'lunettes')),
+      h('p', { class: 'muted center' }, `${r.locationsCompleted} sur ${r.locationsTotal} emplacements terminés`)),
+    breakdownTable('Par type', r.byType, (k) => k, { total: r.total }),
+    breakdownTable('Par cible', r.byTarget, (k) => k, { total: r.total }),
+    breakdownTable('Par marque', r.byBrand, brandLabel(data), { total: r.total }),
+    breakdownTable('Par emplacement (terminés)', r.byLocation, locLabel(data)),
+    notDone.length ? h('div', { class: 'card' }, h('h3', {}, 'Non terminés'),
+      h('ul', { class: 'plain' }, notDone.map((l) => h('li', {}, `${locLabel(data)(l)} — `, badge(st.get(l)))))) : null,
+    h('p', { class: 'muted' }, 'L’export Excel et PDF arrive à la phase 3.'));
+}
+
+// ---------------------------------------------------------------- calculator
+export async function calcView() {
+  const sessions = await store.listSessions();
+  if (!sessions.length) return noSession();
+  const sesSelect = h('select', { id: 'calc-session' }, sessions.map((s) =>
+    h('option', { value: s.id }, `${s.status === 'open' ? 'EN COURS — ' : 'Historique — '}${s.title} (${fmtDate(s.date)})`)));
+  const brandSel = h('select', { id: 'f-brand' });
+  const targetSel = h('select', { id: 'f-target' });
+  const typeSel = h('select', { id: 'f-type' });
+  const out = h('div', {});
+  let data;
+
+  const opts = (sel, values, label) => {
+    const keep = sel.value;
+    fill(sel, h('option', { value: 'all' }, `${label}`), values.map(([v, t]) => h('option', { value: v }, t)));
+    sel.value = values.some(([v]) => v === keep) ? keep : 'all';
+  };
+
+  async function loadSession() {
+    data = await store.getSessionData(sesSelect.value);
+    const usedBrands = new Set(data.entries.map((e) => e.brandId));
+    const brands = [...data.brands.values()].filter((b) => !b.archived || usedBrands.has(b.id))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    const uniq = (field, defaults) => [...new Set([...defaults, ...data.entries.map((e) => e[field])])];
+    opts(brandSel, brands.map((b) => [b.id, b.name]), 'Toutes les marques');
+    opts(targetSel, uniq('target', state.settings.targets).map((v) => [v, v]), 'Toutes les cibles');
+    opts(typeSel, uniq('type', state.settings.types).map((v) => [v, v]), 'Tous les types');
+    compute();
+  }
+
+  function compute() {
+    const filter = { brandId: brandSel.value, target: targetSel.value, type: typeSel.value };
+    const r = summarize({ ...data, filter });
+    const pending = r.locationsTotal - r.locationsCompleted;
+    const desc = [
+      brandSel.value === 'all' ? 'Toutes les marques' : brandSel.selectedOptions[0].textContent,
+      targetSel.value === 'all' ? 'Toutes les cibles' : targetSel.value,
+      typeSel.value === 'all' ? 'Tous les types' : typeSel.value].join(' · ');
+    fill(out, 
+      h('div', { class: 'card result' },
+        h('p', { class: 'muted center' }, desc),
+        h('div', { class: 'big-total' }, h('b', { id: 'calc-total' }, fmt(r.total)), h('span', {}, 'lunettes')),
+        h('p', { class: 'center', id: 'calc-basis' },
+          `Calculé sur ${r.locationsCompleted} emplacement(s) terminé(s) sur ${r.locationsTotal}`,
+          pending ? ` — ${pending} non terminé(s), non inclus` : ''),
+        r.byLocation.size ? h('p', { class: 'muted center' }, `Présent dans ${r.byLocation.size} emplacement(s)`) : null),
+      typeSel.value === 'all' ? breakdownTable('Par type', r.byType, (k) => k, { total: r.total }) : null,
+      targetSel.value === 'all' ? breakdownTable('Par cible', r.byTarget, (k) => k, { total: r.total }) : null,
+      brandSel.value === 'all' ? breakdownTable('Par marque', r.byBrand, brandLabel(data), { total: r.total }) : null,
+      breakdownTable('Par emplacement', r.byLocation, locLabel(data)));
+  }
+
+  sesSelect.addEventListener('change', safe(loadSession));
+  for (const s of [brandSel, targetSel, typeSel]) s.addEventListener('change', compute);
+  await loadSession();
+
+  return h('section', {},
+    h('h1', {}, 'Calculatrice'),
+    h('div', { class: 'card filters' },
+      sessions.length > 1 ? h('label', { class: 'field' }, h('span', {}, 'Inventaire'), sesSelect) : null,
+      h('label', { class: 'field' }, h('span', {}, 'Marque'), brandSel),
+      h('label', { class: 'field' }, h('span', {}, 'Cible'), targetSel),
+      h('label', { class: 'field' }, h('span', {}, 'Type'), typeSel),
+      h('button', {
+        class: 'btn small', type: 'button',
+        onclick: () => { for (const s of [brandSel, targetSel, typeSel]) s.value = 'all'; compute(); },
+      }, 'Réinitialiser les filtres')),
+    out);
+}

@@ -1,0 +1,23 @@
+# Dependencies and tooling
+node_modules/
+package-lock.json
+.npm/
+
+# Test output and temporary files
+test-results/
+playwright-report/
+tests/output/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# NEVER commit real shop data: exports and backups
+*.xlsx
+*.xls
+*.pdf
+*.csv
+*.optinv
+*.optinv.json
+backup*/
+exports/
