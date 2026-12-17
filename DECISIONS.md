@@ -33,7 +33,7 @@ You asked me to make the remaining choices and record them for review. Each one 
 | 15 | **Vanilla JavaScript, no framework, no build, no npm dependencies.** Excel, PDF and ZIP writers are small and built in (about 600 lines in total). | Smallest and longest-lasting option. Nothing to update for security. |
 | 16 | **The PDF uses the built-in Helvetica font.** French accents work, but Arabic or Asian characters would print as "?". | No 100 KB+ embedded font. |
 | 17 | **Excel import of brands** reads the first column of the first sheet (.xlsx). `.xls` (old format) is refused with a message to save as .xlsx or .csv. | Covers files from Excel and LibreOffice (tested). |
-| 18 | **Hosting on GitHub Pages** (public repository, free, HTTPS). | No server. The repository holds only code, never data. |
+| 18 | ⚠ **Hosting: you created a private repository.** Free GitHub Pages needs a public repository, so the options are a paid GitHub plan, making the repository public, or a free host that accepts private repositories (Cloudflare Pages or Netlify). See README section 4. Pick one and keep it, because changing host later means moving the data with a backup. | No server in every case. The repository holds only code, never data. |
 
 ## Security
 

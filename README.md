@@ -62,15 +62,23 @@ npm run test:browser
 
 Test output (generated sample files) goes to `tests/output/`, which git ignores.
 
-## 4. Deploy with GitHub Pages (free, HTTPS)
+## 4. Deploy (HTTPS hosting of static files)
 
-1. Push this repository to GitHub.
-2. On GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: `main` / `(root)` → Save**.
-3. After a minute the app is at `https://<your-user>.github.io/<repository-name>/`.
+The app is a set of static files. It needs an **HTTPS** address so Android can install it and it can work offline. Whatever host you use, the published app itself is reachable by anyone who knows the address. That is harmless: the inventory data is only on each phone, never on the server.
 
-Notes:
-- Free GitHub Pages requires a **public** repository. Only the code is public: inventory data never leaves the phone and is never in the repository. Private repositories can use Pages only on a paid GitHub plan.
-- The `.nojekyll` file tells GitHub Pages to serve the files exactly as they are.
+This repository is **private**. GitHub Pages works with a private repository only on a paid GitHub plan (Pro, Team or Enterprise). On the free plan it needs a public repository. Check the current rules in [GitHub's Pages documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages). Choose one option:
+
+**Option A: GitHub Pages** (needs a paid plan, or making the repository public)
+1. On GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: `main` / `(root)` → Save**.
+2. After a minute the app is at `https://manarbnc-coder.github.io/optical-inventory-calculator/`.
+3. The `.nojekyll` file tells GitHub Pages to serve the files exactly as they are.
+
+**Option B: a free static host that accepts private repositories** (for example Cloudflare Pages or Netlify)
+1. Create an account and connect it to this GitHub repository.
+2. Build command: *none*. Output / publish directory: `/` (the repository root).
+3. Every push to `main` republishes the app automatically. Keep the address the host gives you (see section 6).
+
+Whichever option you choose, keep the repository free of real shop data (see section 7).
 
 ## 5. Install on Android
 
@@ -90,7 +98,7 @@ Inventory data is stored in the phone's IndexedDB, separately from the app files
 5. On the phone, the next time the app is opened **with internet**, a blue banner says *Une nouvelle version est disponible* → tap **Mettre à jour**.
 
 Rules that keep data safe:
-- **Keep the same web address (domain).** Browser storage belongs to the address. On `github.io`, storage belongs to `https://<user>.github.io` as a whole, so renaming the repository keeps the data, but changing the GitHub user name or moving to another domain does not. To move, make a backup first and restore it on the new address.
+- **Keep the same web address (domain).** Browser storage belongs to the domain. On `github.io`, storage belongs to `https://<user>.github.io` as a whole, so renaming the repository keeps the data, but changing the GitHub user name or switching host (for example from GitHub Pages to Netlify) does not. To move, make a backup first and restore it on the new address.
 - Database changes must only **add** to the database (see `js/db.js`). Never delete or rename existing stores.
 - Make a backup before installing a major update.
 
