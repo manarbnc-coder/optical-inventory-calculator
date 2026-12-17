@@ -66,14 +66,15 @@ Test output (generated sample files) goes to `tests/output/`, which git ignores.
 
 The app is a set of static files. It needs an **HTTPS** address so Android can install it and it can work offline. Whatever host you use, the published app itself is reachable by anyone who knows the address. That is harmless: the inventory data is only on each phone, never on the server.
 
-This repository is **private**. GitHub Pages works with a private repository only on a paid GitHub plan (Pro, Team or Enterprise). On the free plan it needs a public repository. Check the current rules in [GitHub's Pages documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages). Choose one option:
+**Chosen setup: public repository + GitHub Pages (free).** Only the code is public. Free GitHub Pages needs a public repository; a private repository would need a paid GitHub plan ([GitHub's Pages documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages)).
 
-**Option A: GitHub Pages** (needs a paid plan, or making the repository public)
+**Option A: GitHub Pages** (chosen)
+0. Make the repository public: **Settings → General → Danger Zone → Change repository visibility → Make public**.
 1. On GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: `main` / `(root)` → Save**.
 2. After a minute the app is at `https://manarbnc-coder.github.io/optical-inventory-calculator/`.
 3. The `.nojekyll` file tells GitHub Pages to serve the files exactly as they are.
 
-**Option B: a free static host that accepts private repositories** (for example Cloudflare Pages or Netlify)
+**Option B (not used): a free static host that accepts private repositories** (for example Cloudflare Pages or Netlify)
 1. Create an account and connect it to this GitHub repository.
 2. Build command: *none*. Output / publish directory: `/` (the repository root).
 3. Every push to `main` republishes the app automatically. Keep the address the host gives you (see section 6).
