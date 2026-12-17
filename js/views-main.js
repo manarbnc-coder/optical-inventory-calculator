@@ -6,6 +6,7 @@ import {
   h, fmt, fmtDate, today, safe, toast, confirmDialog, progressBar, badge, breakdownTable, state, noSession,
 } from './ui.js';
 import { exportButtons, backupReminder } from './views-data.js';
+import { currentLayout, checkLayout, layoutCount, describeLayout, ZONE_RE, SECTION_RE } from './layout.js';
 
 const brandLabel = (data) => (id) => data.brands.get(id)?.name ?? '(marque inconnue)';
 const locLabel = (data) => (id) => data.locations.get(id)?.code ?? '(emplacement supprimé)';
@@ -73,12 +74,39 @@ export async function newView() {
   const open = await store.getOpenSession();
   const title = h('input', { type: 'text', id: 'ses-title', placeholder: 'ex. Inventaire de fin d’année' });
   const date = h('input', { type: 'date', id: 'ses-date', value: today() });
-  const locCount = (await store.listLocations()).filter((l) => !l.archived).length;
+  const locs = await store.listLocations();
+  const lay = currentLayout(locs);
+  const customs = locs.filter((l) => !l.archived && !ZONE_RE.test(l.code) && !SECTION_RE.test(l.code));
+  const numInput = (id, value) => h('input', { type: 'text', inputmode: 'numeric', pattern: '[0-9]*', id, value: String(value), autocomplete: 'off', class: 'num-input' });
+  const zones = numInput('lay-zones', lay.zones);
+  const drawers = numInput('lay-drawers', lay.drawers);
+  const sections = numInput('lay-sections', lay.sections);
+  const preview = h('p', { id: 'lay-preview', class: 'muted' });
+  const readLayout = () => {
+    const v = (el) => (/^\d+$/.test(el.value.trim()) ? Number(el.value.trim()) : NaN);
+    return { zones: v(zones), drawers: v(drawers), sections: v(sections) };
+  };
+  const updatePreview = () => {
+    const l = readLayout();
+    const err = checkLayout(l);
+    if (err) { fill(preview, h('span', { class: 'error-text' }, err)); return; }
+    const total = layoutCount(l) + customs.length;
+    fill(preview, h('b', {}, `${total} emplacement(s) à compter`), ` : ${describeLayout(l)}`,
+      customs.length ? ` + ${customs.length} autre(s) (${customs.map((c) => c.code).join(', ')})` : '', '.');
+  };
+  for (const el of [zones, drawers, sections]) el.addEventListener('input', updatePreview);
+  updatePreview();
+
   const form = h('form', {
-    class: 'card', onsubmit: safe(async (e) => {
+    class: 'card', novalidate: true, onsubmit: safe(async (e) => {
       e.preventDefault();
+      const layout = readLayout();
+      const err = checkLayout(layout);
+      if (err) throw new store.UserError(err);
+      if (layoutCount(layout) + customs.length === 0) throw new store.UserError('Il faut au moins un emplacement à compter.');
       const cur = await store.getOpenSession();
       if (cur && !(await closeInventory(cur))) return;
+      await store.applyLayout(layout);
       const ses = await store.startSession({ title: title.value, date: date.value });
       toast(`Inventaire « ${ses.title} » démarré`);
       location.hash = '#/count';
@@ -86,7 +114,13 @@ export async function newView() {
   },
   h('label', { class: 'field' }, h('span', {}, 'Titre (facultatif)'), title),
   h('label', { class: 'field' }, h('span', {}, 'Date'), date),
-  h('p', { class: 'muted' }, `${locCount} emplacements seront comptés. Les inventaires précédents restent dans l’Historique.`),
+  h('h3', {}, 'Emplacements à compter'),
+  h('div', { class: 'layout-grid' },
+    h('label', { class: 'field' }, h('span', {}, 'Zones d’exposition (E)'), zones),
+    h('label', { class: 'field' }, h('span', {}, 'Tiroirs (D)'), drawers),
+    h('label', { class: 'field' }, h('span', {}, 'Sections par tiroir (S)'), sections)),
+  preview,
+  h('p', { class: 'muted small' }, 'Les inventaires précédents restent intacts dans l’Historique. Capacités et emplacements spéciaux : Paramètres › Emplacements.'),
   h('button', { type: 'submit', class: 'btn primary big' }, open ? 'Clôturer l’actuel et démarrer' : 'Démarrer l’inventaire'));
 
   let warn = null;

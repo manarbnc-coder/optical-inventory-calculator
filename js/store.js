@@ -1,6 +1,7 @@
 // Domain layer: every rule that protects inventory data lives here,
 // so the interface cannot bypass it.
 import { openDB, tx, req } from './db.js';
+import { planLayout } from './layout.js';
 
 export const DEFAULT_TARGETS = ['Homme', 'Femme', 'Enfant', 'Unisexe'];
 export const DEFAULT_TYPES = ['Médical', 'Solaire'];
@@ -460,4 +461,26 @@ export async function getLastBackup() {
 }
 export async function setLastBackup(ms = Date.now()) {
   return tx('meta', 'readwrite', (s) => { s.meta.put({ key: 'lastBackup', value: ms }); });
+}
+
+// ---------------------------------------------------------------- shop layout (before a new inventory)
+/**
+ * Adapts the standard locations (E1…En, D1-S1…Dn-Sm) to the numbers given, in ONE transaction.
+ * Refused while an inventory is open, so the current count can never lose a location.
+ * Locations with history are archived (old reports stay complete), unused ones are deleted.
+ */
+export async function applyLayout(layout) {
+  return tx(['locations', 'sessions', 'entries'], 'readwrite', async (s) => {
+    if (await openSessionIn(s)) throw new UserError('Clôturez d’abord l’inventaire en cours.');
+    const locations = await getAll(s.locations);
+    const sessions = await getAll(s.sessions);
+    const usedIds = new Set(sessions.flatMap((x) => x.locationIds));
+    for (const e of await getAll(s.entries)) usedIds.add(e.locationId);
+    let plan;
+    try { plan = planLayout(locations, layout, (id) => usedIds.has(id), uid); }
+    catch (e) { throw new UserError(e.message); }
+    for (const l of plan.puts) s.locations.put(l);
+    for (const id of plan.deletes) s.locations.delete(id);
+    return plan.stats;
+  });
 }

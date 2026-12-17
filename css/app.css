@@ -140,3 +140,7 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .entries th, .entries td { padding: 8px 3px; }
 .entries td:first-child { overflow-wrap: anywhere; }
 .entries .acts .btn { margin-left: 2px; width: 36px; }
+.layout-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.layout-grid .field { display: flex; flex-direction: column; justify-content: space-between; }
+.layout-grid .field > span { font-size: .85rem; }
+.num-input { text-align: center; font-size: 1.2rem; font-weight: 700; }

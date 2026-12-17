@@ -17,6 +17,7 @@ You asked me to make the remaining choices and record them for review. Each one 
 | 9 | **Renaming a brand or location also renames it in past reports.** | Usually wanted (fixing a typo). | Freeze names in each closed inventory (more data). |
 | 10 | **Five tabs:** Accueil, Comptage, Calcul, Historique, Paramètres. "Nouvel inventaire" is on Accueil, and reports are inside Historique. | Seven tabs do not fit on a phone. | — |
 | 11 | **Duplicate brand names** are detected ignoring case, accents, spaces, dashes and dots ("Ray-Ban" = "ray ban" = "RAYBAN"). | Prevents accidental duplicates. | ⚠ Two genuinely different brands that differ only by punctuation would be refused. Rename one slightly. |
+| 11b | **Shop layout chosen when starting an inventory** (v1.1): numbers of zones (E), drawers (D) and sections per drawer (S). The app creates the missing standard locations, restores archived ones, and removes the extra ones: archived if they have history, deleted if not. Hand-made locations (for example V1) are kept and listed last. Every drawer has the same number of sections; for a drawer with a different count, add or remove its sections in Paramètres › Emplacements. | Your request: the real number of locations varies. Old reports stay complete. | Per-drawer section counts (a longer form). |
 | 12 | **Backup reminder** on Accueil if there has been no backup for 7 days. | Losing the phone means losing the data otherwise. | Change the delay. |
 
 ## Restore

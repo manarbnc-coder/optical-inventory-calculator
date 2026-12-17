@@ -7,7 +7,11 @@
 
 ## 1. Démarrer un inventaire
 1. **Accueil** › **Nouvel inventaire**.
-2. Donnez un titre (facultatif), vérifiez la date, puis **Démarrer l’inventaire**.
+2. Donnez un titre (facultatif) et vérifiez la date.
+3. **Emplacements à compter** : indiquez le nombre de **zones d’exposition** (E1, E2…), de **tiroirs** (D1, D2…) et de **sections par tiroir** (S1, S2…). Les valeurs du dernier inventaire sont déjà remplies. L’application affiche combien d’emplacements seront comptés.
+4. **Démarrer l’inventaire**.
+
+Changer ces nombres ne modifie jamais les inventaires précédents : ils gardent leurs emplacements dans l’Historique.
 
 ## 2. Compter un emplacement
 1. Onglet **Comptage** : chaque emplacement est affiché avec sa couleur :

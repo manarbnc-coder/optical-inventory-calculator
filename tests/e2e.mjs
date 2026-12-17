@@ -268,6 +268,45 @@ await step('Marque utilisée : archivée, pas supprimée ; l’historique garde 
   assert.match(await p.textContent('main'), /Gucci/);
 });
 
+await step('Disposition du magasin choisie au démarrage : 2 zones, 2 tiroirs × 3 sections', async () => {
+  await p.goto(URL + '#/new');
+  await p.waitForSelector('#lay-zones');
+  assert.equal(await p.inputValue('#lay-zones'), '4');
+  assert.equal(await p.inputValue('#lay-drawers'), '6');
+  assert.equal(await p.inputValue('#lay-sections'), '4');
+  assert.match(await p.textContent('#lay-preview'), /29 emplacement/);   // 28 + V1
+  await p.fill('#lay-sections', '0');
+  assert.match(await p.textContent('#lay-preview'), /sections par tiroir/);
+  await p.click('form button[type=submit]');
+  assert.match(await p.locator('dialog').textContent(), /sections par tiroir/);
+  await p.locator('dialog .btn.primary').click();
+  await p.fill('#lay-zones', '2');
+  await p.fill('#lay-drawers', '2');
+  await p.fill('#lay-sections', '3');
+  assert.match(await p.textContent('#lay-preview'), /9 emplacement\(s\) à compter : E1–E2 · D1–D2 × S1–S3 \+ 1 autre\(s\) \(V1\)/);
+  await p.fill('#ses-title', 'Inventaire C');
+  await p.click('form button[type=submit]');
+  await p.locator('dialog .btn.danger').click();          // clôture de l’inventaire B (incomplet)
+  await p.waitForSelector('.tiles');
+  const codes = await p.locator('.tile').evaluateAll((els) => els.map((e) => e.dataset.code));
+  assert.deepEqual(codes, ['E1', 'E2', 'D1-S1', 'D1-S2', 'D1-S3', 'D2-S1', 'D2-S2', 'D2-S3', 'V1']);
+});
+
+await step('Après réduction : les anciens inventaires gardent leurs emplacements et totaux', async () => {
+  await p.goto(URL + '#/history');
+  await p.locator('.session-row', { hasText: 'Inventaire A' }).click();
+  await p.waitForSelector('.big-total');
+  const txt = await p.textContent('main');
+  assert.match(txt, /42/);
+  assert.match(txt, /E3/);        // E3 (archivé) figure toujours dans le rapport de A
+  assert.match(txt, /3 sur 29 emplacements terminés/);   // V1 a été ajouté pendant l’inventaire A
+  assert.match(txt, /D3-S1/);     // tiroir D3 retiré de la disposition, mais conservé dans l’historique
+  await p.goto(URL + '#/new');
+  await p.waitForSelector('#lay-zones');
+  assert.equal(await p.inputValue('#lay-zones'), '2');
+  assert.equal(await p.inputValue('#lay-sections'), '3');
+});
+
 if (p) await p.screenshot({ path: process.env.SHOT || '/tmp/claude-0/s/800480717216/scratchpad/history.png', fullPage: true });
 await browser.close();
 for (const r of results) console.log(r.join(' | '));
