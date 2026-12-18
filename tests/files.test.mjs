@@ -108,3 +108,21 @@ test('service worker caches every app file and versions match', async () => {
   const { APP_VERSION } = await import('../js/version.js');
   assert.equal(sw.match(/CACHE_VERSION = '([^']+)'/)[1], APP_VERSION);
 });
+
+test('calculator export: filtered result, detailed lines add up, pending excluded', async () => {
+  const { buildCalcResult, calcResultToXlsx } = await import('../js/reports.js');
+  const { data, settings } = sample();
+  const all = buildCalcResult(data, settings, { brandId: 'all', target: 'all', type: 'all' }, 0);
+  assert.equal(all.total, 23);
+  assert.equal(all.lines.reduce((a, l) => a + l.qty, 0), 23);
+  assert.equal(all.notIncluded.length, 1);
+  assert.equal(all.notIncluded[0].counted, 50);
+  const med = buildCalcResult(data, settings, { brandId: 'b1', target: 'all', type: 'Médical' }, 0);
+  assert.equal(med.total, 15);
+  assert.deepEqual(med.lines.map((l) => [l.code, l.qty]), [['E1', 12], ['E2', 3]]);
+  assert.equal(med.filterLabels.brand, 'Ray-Ban');
+  for (const list of [med.byBrand, med.byTarget, med.byType, med.byLocation]) assert.equal(list.reduce((a, x) => a + x.qty, 0), 15);
+  const { bytes, filename } = calcResultToXlsx(data, settings, { brandId: 'b1', target: 'all', type: 'Médical' }, 0);
+  assert.match(filename, /^calcul_Ray-Ban-Medical_1970-01-01-00-00\.xlsx$/);
+  writeFileSync('tests/output/calc.xlsx', bytes);
+});

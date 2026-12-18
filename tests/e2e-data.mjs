@@ -32,7 +32,9 @@ async function newDevice() {
 const num = async (page, sel) => Number((await page.locator(sel).textContent()).replace(/\D/g, ''));
 const okDialog = (page) => page.locator('dialog .row.end .btn').last().click();
 async function saveDownload(page, click, name) {
-  const [dl] = await Promise.all([page.waitForEvent('download'), click()]);
+  await click();
+  await page.waitForSelector('#dl-save');            // dialogue « Fichier prêt »
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dl-save')]);
   const path = `${OUT}/${name || dl.suggestedFilename()}`;
   await dl.saveAs(path);
   return { path, suggested: dl.suggestedFilename() };
@@ -117,6 +119,26 @@ await step('10. Export PDF : contenu vérifié', async () => {
     assert.ok(txt.includes(s), `PDF should contain "${s}"`);
   }
   assert.doesNotMatch(txt, /Tom Ford/, 'Tom Ford (en cours seulement) ne doit pas figurer dans les marques confirmées');
+});
+
+await step('Calculatrice : exporter le résultat filtré en Excel (toutes les informations)', async () => {
+  await p.goto(URL + '#/calc');
+  await p.waitForSelector('#calc-total');
+  await p.selectOption('#f-brand', { label: 'Ray-Ban' });
+  await p.selectOption('#f-type', 'Médical');
+  assert.equal(await num(p, '#calc-total'), 15);
+  await p.click('#calc-export');
+  await p.waitForSelector('#dl-save');
+  assert.match(await p.textContent('dialog'), /calcul_Ray-Ban-Medical_/);
+  await p.locator('dialog .btn', { hasText: 'Annuler' }).click();     // annuler : aucun fichier
+  const { path, suggested } = await saveDownload(p, () => p.click('#calc-export'), 'calc-export.xlsx');
+  assert.match(suggested, /^calcul_Ray-Ban-Medical_\d{4}-\d{2}-\d{2}-\d{2}-\d{2}\.xlsx$/);
+  const out = execSync(`python3 -I tests/check_calc_xlsx.py ${path}`).toString();
+  writeFileSync(`${OUT}/calc-export.txt`, out);
+  for (const s of ['SHEETS=Résultat|Par marque|Par cible|Par type|Par emplacement|Lignes détaillées|Non inclus',
+    'MARQUE=Ray-Ban', 'TYPE=Médical', 'CIBLE=Toutes les cibles', 'TOTAL=15', 'LIGNES=E1:12,E2:3', 'LIGNES_SOMME=15', 'NON_INCLUS_E3=100']) {
+    assert.ok(out.includes(s), `missing ${s} in\n${out}`);
+  }
 });
 
 await step('11. Sauvegarde simple et sauvegarde chiffrée téléchargées', async () => {

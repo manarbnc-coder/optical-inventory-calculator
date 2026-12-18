@@ -5,7 +5,7 @@ import {
   fill,
   h, fmt, fmtDate, today, safe, toast, confirmDialog, progressBar, badge, breakdownTable, state, noSession,
 } from './ui.js';
-import { exportButtons, backupReminder } from './views-data.js';
+import { exportButtons, backupReminder, exportCalcResult } from './views-data.js';
 import { currentLayout, checkLayout, layoutCount, describeLayout, ZONE_RE, SECTION_RE } from './layout.js';
 
 const brandLabel = (data) => (id) => data.brands.get(id)?.name ?? '(marque inconnue)';
@@ -230,6 +230,14 @@ export async function calcView() {
       breakdownTable('Par emplacement', r.byLocation, locLabel(data)));
   }
 
+  const exportCard = h('div', { class: 'card' },
+      h('h3', {}, 'Enregistrer ce résultat'),
+      h('p', { class: 'muted small' }, 'Fichier Excel avec les filtres, le total, toutes les répartitions, les lignes détaillées et les emplacements non inclus.'),
+      h('button', {
+        class: 'btn primary big', id: 'calc-export', type: 'button',
+        onclick: safe(() => exportCalcResult(sesSelect.value, { brandId: brandSel.value, target: targetSel.value, type: typeSel.value })),
+      }, 'Exporter en Excel (.xlsx)'));
+
   sesSelect.addEventListener('change', safe(loadSession));
   for (const s of [brandSel, targetSel, typeSel]) s.addEventListener('change', compute);
   await loadSession();
@@ -241,9 +249,11 @@ export async function calcView() {
       h('label', { class: 'field' }, h('span', {}, 'Marque'), brandSel),
       h('label', { class: 'field' }, h('span', {}, 'Cible'), targetSel),
       h('label', { class: 'field' }, h('span', {}, 'Type'), typeSel),
-      h('button', {
-        class: 'btn small', type: 'button',
-        onclick: () => { for (const s of [brandSel, targetSel, typeSel]) s.value = 'all'; compute(); },
-      }, 'Réinitialiser les filtres')),
+      h('div', { class: 'row wrap' },
+        h('button', {
+          class: 'btn small', type: 'button',
+          onclick: () => { for (const s of [brandSel, targetSel, typeSel]) s.value = 'all'; compute(); },
+        }, 'Réinitialiser les filtres'))),
+    exportCard,
     out);
 }

@@ -239,3 +239,82 @@ export function reportToPdf(m) {
   });
   return doc.output();
 }
+
+// ---------------------------------------------------------------- résultat de la calculatrice
+/**
+ * Résultat de la calculatrice pour un filtre { brandId, target, type } ('all' = tous).
+ * Même calcul que l'écran (summarize) : seuls les emplacements terminés sont comptés.
+ */
+export function buildCalcResult(data, settings, filter, now = Date.now()) {
+  const { session, entries, progress, locations, brands } = data;
+  const r = summarize({ session, entries, progress, filter });
+  const st = statusMap(session, progress);
+  const live = locationTotals(entries.filter((e) => st.has(e.locationId)));
+  const brandName = (id) => brands.get(id)?.name ?? '(marque inconnue)';
+  const loc = (id) => locations.get(id) ?? { code: '(emplacement supprimé)', group: '', order: 1e9 };
+  const isAll = (v) => v == null || v === 'all';
+  const ok = (v, f) => isAll(f) || v === f;
+  const order = new Map([...session.locationIds].sort((a, b) => (loc(a).order ?? 0) - (loc(b).order ?? 0)).map((id, i) => [id, i]));
+  const lines = entries
+    .filter((e) => st.get(e.locationId) === 'completed' && ok(e.brandId, filter.brandId) && ok(e.target, filter.target) && ok(e.type, filter.type))
+    .map((e) => ({ group: loc(e.locationId).group, code: loc(e.locationId).code, brand: brandName(e.brandId), target: e.target, type: e.type, qty: e.qty, _o: order.get(e.locationId) }))
+    .sort((a, b) => a._o - b._o || cmp(a.brand, b.brand) || cmp(a.target, b.target) || cmp(a.type, b.type));
+  const sortMap = (m, label) => [...m].map(([k, v]) => ({ name: label(k), qty: v })).sort((a, b) => b.qty - a.qty || cmp(a.name, b.name));
+  const notIncluded = [...order.keys()].filter((id) => st.get(id) !== 'completed')
+    .map((id) => ({ code: loc(id).code, group: loc(id).group, status: st.get(id), counted: live.get(id) || 0 }));
+  return {
+    shopName: settings.shopName || '', title: session.title, date: session.date, open: session.status === 'open', generatedAt: now,
+    filterLabels: {
+      brand: isAll(filter.brandId) ? 'Toutes les marques' : brandName(filter.brandId),
+      target: isAll(filter.target) ? 'Toutes les cibles' : filter.target,
+      type: isAll(filter.type) ? 'Tous les types' : filter.type,
+    },
+    total: r.total, counts: r.counts,
+    byBrand: sortMap(r.byBrand, brandName), byTarget: sortMap(r.byTarget, (k) => k), byType: sortMap(r.byType, (k) => k),
+    byLocation: [...r.byLocation].map(([id, qty]) => ({ code: loc(id).code, group: loc(id).group, qty, _o: order.get(id) })).sort((a, b) => a._o - b._o),
+    lines, notIncluded,
+  };
+}
+
+export function calcResultToXlsx(data, settings, filter, now = Date.now()) {
+  const c = buildCalcResult(data, settings, filter, now);
+  const H = (v) => ({ v, bold: true });
+  const f = c.filterLabels;
+  const share = (rows) => rows.map((x) => [x.name, x.qty, pct(x.qty, c.total)]);
+  const totalRow = [H('Total'), H(c.total), ''];
+  const sheets = [
+    { name: 'Résultat', widths: [34, 46], rows: [
+      [H('Résultat de la calculatrice')],
+      ['Magasin', c.shopName || '—'],
+      ['Inventaire', c.title],
+      ['Date de l’inventaire', dateFr(c.date)],
+      ['Statut de l’inventaire', c.open ? 'En cours' : 'Clôturé'],
+      ['Exporté le', dateTimeFr(c.generatedAt)],
+      [],
+      [H('Filtres')],
+      ['Marque', f.brand],
+      ['Cible', f.target],
+      ['Type', f.type],
+      [],
+      [H('Total (lunettes)'), H(c.total)],
+      ['Emplacements terminés inclus', `${c.counts.completed} sur ${c.counts.total}`],
+      ['Emplacements non inclus (non terminés)', c.counts.total - c.counts.completed],
+      ['Emplacements où le résultat est présent', c.byLocation.length],
+      [],
+      ['Seuls les emplacements terminés sont comptés. Voir la feuille « Non inclus ».'],
+    ] },
+    { name: 'Par marque', headerRows: [0], widths: [28, 12, 10], rows: [['Marque', 'Quantité', '%'], ...share(c.byBrand), totalRow] },
+    { name: 'Par cible', headerRows: [0], widths: [20, 12, 10], rows: [['Cible', 'Quantité', '%'], ...share(c.byTarget), totalRow] },
+    { name: 'Par type', headerRows: [0], widths: [20, 12, 10], rows: [['Type', 'Quantité', '%'], ...share(c.byType), totalRow] },
+    { name: 'Par emplacement', headerRows: [0], widths: [16, 18, 12], rows: [['Emplacement', 'Groupe', 'Quantité'],
+      ...c.byLocation.map((l) => [l.code, l.group, l.qty]), [H('Total'), '', H(c.total)]] },
+    { name: 'Lignes détaillées', headerRows: [0], widths: [16, 14, 26, 12, 12, 10], rows: [['Groupe', 'Emplacement', 'Marque', 'Cible', 'Type', 'Quantité'],
+      ...c.lines.map((l) => [l.group, l.code, l.brand, l.target, l.type, l.qty]), [H('Total'), '', '', '', '', H(c.total)]] },
+    { name: 'Non inclus', headerRows: [0], widths: [16, 18, 14, 22], rows: [['Emplacement', 'Groupe', 'Statut', 'Quantité comptée (non incluse)'],
+      ...c.notIncluded.map((l) => [l.code, l.group, STATUS_FR[l.status], l.counted])] },
+  ];
+  const parts = [f.brand, f.target, f.type].filter((x) => !/^Tou/.test(x));
+  const slug = (parts.join('-') || 'tout').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 50);
+  const stampStr = new Date(now).toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  return { bytes: writeXlsx(sheets), filename: `calcul_${slug}_${stampStr}.xlsx`, model: c };
+}

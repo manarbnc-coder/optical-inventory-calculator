@@ -1,10 +1,10 @@
 // Exports (Excel / PDF), sauvegarde et restauration.
 import * as store from './store.js';
-import { buildReport, reportToXlsx, reportToPdf, fileBaseName } from './reports.js';
+import { buildReport, reportToXlsx, reportToPdf, fileBaseName, calcResultToXlsx } from './reports.js';
 import {
   makeBackup, encryptBackup, parseBackupText, decryptBackup, validateBackup, checkPassword, MAX_BACKUP_BYTES,
 } from './backup.js';
-import { h, fill, fmt, safe, toast, confirmDialog, download, state } from './ui.js';
+import { h, fill, fmt, safe, toast, confirmDialog, deliverFile, state } from './ui.js';
 
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -12,9 +12,15 @@ export async function exportReport(sessionId, kind) {
   const data = await store.getSessionData(sessionId);
   const m = buildReport(data, state.settings);
   const base = fileBaseName(m);
-  if (kind === 'xlsx') download(`${base}.xlsx`, reportToXlsx(m), XLSX_TYPE);
-  else download(`${base}.pdf`, reportToPdf(m), 'application/pdf');
-  toast(kind === 'xlsx' ? 'Fichier Excel créé' : 'Fichier PDF créé');
+  if (kind === 'xlsx') await deliverFile(`${base}.xlsx`, reportToXlsx(m), XLSX_TYPE);
+  else await deliverFile(`${base}.pdf`, reportToPdf(m), 'application/pdf');
+}
+
+/** Exporte le résultat affiché par la calculatrice (filtres actuels) en Excel. */
+export async function exportCalcResult(sessionId, filter) {
+  const data = await store.getSessionData(sessionId);
+  const { bytes, filename } = calcResultToXlsx(data, state.settings, filter);
+  await deliverFile(filename, bytes, XLSX_TYPE);
 }
 
 export function exportButtons(sessionId) {
@@ -31,8 +37,9 @@ const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
 async function createBackup({ encrypted, prefix = 'sauvegarde-inventaire', password } = {}) {
   let text = await makeBackup(await store.exportData());
   if (encrypted) text = await encryptBackup(text, password);
-  download(`${prefix}_${stamp()}${encrypted ? '.chiffree' : ''}.json`, text, 'application/json');
-  await store.setLastBackup();
+  const saved = await deliverFile(`${prefix}_${stamp()}${encrypted ? '.chiffree' : ''}.json`, text, 'application/json');
+  if (saved) await store.setLastBackup();
+  return saved;
 }
 
 /** Dialogue de mot de passe. confirm=true demande de le saisir deux fois. */
@@ -110,7 +117,10 @@ async function restoreFromFile(file) {
       word: 'REMPLACER',
     });
     if (!ok) return;
-    await createBackup({ prefix: 'sauvegarde-avant-restauration' });
+    if (!(await createBackup({ prefix: 'sauvegarde-avant-restauration' }))) {
+      toast('Restauration annulée : la sauvegarde de sécurité n’a pas été enregistrée.');
+      return;
+    }
   } else {
     const ok = await confirmDialog({ title: 'Restaurer cette sauvegarde ?', message: [describe], okText: 'Restaurer' });
     if (!ok) return;
@@ -138,15 +148,13 @@ export async function backupSection() {
     info,
     h('p', { class: 'muted small' }, 'Le fichier de sauvegarde contient tout l’inventaire. Copiez-le sur un autre appareil ou un support sûr pour pouvoir le restaurer.'),
     h('div', { class: 'row wrap' },
-      h('button', { class: 'btn primary', id: 'backup-plain', onclick: safe(async () => { await createBackup(); showLast(Date.now()); toast('Sauvegarde créée'); }) }, 'Créer une sauvegarde'),
+      h('button', { class: 'btn primary', id: 'backup-plain', onclick: safe(async () => { if (await createBackup()) showLast(Date.now()); }) }, 'Créer une sauvegarde'),
       h('button', {
         class: 'btn', id: 'backup-enc', onclick: safe(async () => {
           const pw = await passwordDialog({ title: 'Sauvegarde chiffrée', confirm: true });
           if (pw == null) return;
           toast('Chiffrement en cours…');
-          await createBackup({ encrypted: true, password: pw });
-          showLast(Date.now());
-          toast('Sauvegarde chiffrée créée');
+          if (await createBackup({ encrypted: true, password: pw })) showLast(Date.now());
         }),
       }, 'Sauvegarde chiffrée (mot de passe)')),
     h('div', { class: 'row wrap' }, h('label', { class: 'btn file-btn' }, 'Restaurer une sauvegarde…', file)),

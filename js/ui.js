@@ -159,3 +159,34 @@ export function download(filename, content, type) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
+
+/**
+ * Shows "Fichier prêt" with Enregistrer (download) and, when the phone supports it, Partager.
+ * The file is created on the device; it is only sent somewhere if the user chooses Partager.
+ * Saving happens on a direct tap, which phones require for downloads.
+ * Resolves true if the file was saved or shared, false if cancelled.
+ */
+export function deliverFile(filename, content, type) {
+  const blob = content instanceof Blob ? content : new Blob([content], { type });
+  let file = null;
+  try { file = new File([blob], filename, { type }); } catch { /* very old browsers */ }
+  const canShare = !!(file && navigator.canShare && navigator.canShare({ files: [file] }));
+  return openDialog((close) => [
+    h('h2', {}, 'Fichier prêt'),
+    h('p', { class: 'filename' }, filename),
+    h('p', { class: 'muted small' }, 'Enregistrer : le fichier est placé dans le dossier Téléchargements de l’appareil.',
+      canShare ? ' Partager : l’envoyer vers Drive, e-mail, WhatsApp…' : ''),
+    h('div', { class: 'row wrap end' },
+      h('button', { class: 'btn', onclick: () => close(false) }, 'Annuler'),
+      canShare ? h('button', {
+        class: 'btn', id: 'dl-share', onclick: async () => {
+          try { await navigator.share({ files: [file], title: filename }); close(true); }
+          catch (e) { if (e?.name !== 'AbortError') toast('Partage impossible ici : utilisez Enregistrer.'); }
+        },
+      }, 'Partager…') : null,
+      h('button', {
+        class: 'btn primary', id: 'dl-save', autofocus: true,
+        onclick: () => { download(filename, blob, type); toast('Fichier enregistré dans Téléchargements'); close(true); },
+      }, 'Enregistrer')),
+  ]).then((v) => v === true);
+}

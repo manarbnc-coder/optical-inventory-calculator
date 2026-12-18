@@ -42,6 +42,12 @@ Exemples :
 
 Seuls les emplacements **terminés** sont comptés. La ligne « Calculé sur X emplacement(s) terminé(s) sur Y » le rappelle.
 
+**Enregistrer le résultat** : choisissez les filtres puis **Exporter en Excel (.xlsx)**. Le fichier contient les filtres, le total, les répartitions (marque, cible, type, emplacement), chaque ligne comptée et la liste des emplacements non inclus.
+
+Pour chaque export (calculatrice, rapports, sauvegardes), une fenêtre **Fichier prêt** s’ouvre :
+- **Enregistrer** : le fichier va dans **Téléchargements** (application *Fichiers* du téléphone) ;
+- **Partager…** (si le téléphone le permet) : l’envoyer vers Drive, e-mail, WhatsApp…
+
 ## 5. Terminer l’inventaire et les rapports
 - **Accueil** › **Clôturer l’inventaire** quand tout est compté. S’il reste des emplacements, l’inventaire est gardé comme **INCOMPLET**.
 - **Historique** : touchez un inventaire pour voir le rapport, puis **Excel (.xlsx)** ou **PDF**. Le fichier est enregistré dans les Téléchargements du téléphone.

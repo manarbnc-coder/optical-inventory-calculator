@@ -144,3 +144,4 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .layout-grid .field { display: flex; flex-direction: column; justify-content: space-between; }
 .layout-grid .field > span { font-size: .85rem; }
 .num-input { text-align: center; font-size: 1.2rem; font-weight: 700; }
+.filename { font-weight: 700; overflow-wrap: anywhere; }
