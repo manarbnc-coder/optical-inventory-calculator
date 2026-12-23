@@ -145,3 +145,11 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .layout-grid .field > span { font-size: .85rem; }
 .num-input { text-align: center; font-size: 1.2rem; font-weight: 700; }
 .filename { font-weight: 700; overflow-wrap: anywhere; }
+
+/* ---------------------------------------------------------------- compte magasin */
+.syncbar { font-size: .85rem; padding: .35rem .8rem; background: #e8f1fb; border-bottom: 1px solid #c9dcf0; }
+.syncbar a { color: inherit; text-decoration: none; display: block; }
+.syncbar.synced { background: #e7f6ec; border-color: #bfe3cb; }
+.syncbar.pending, .syncbar.syncing, .syncbar.offline { background: #fff6e0; border-color: #f0dca6; }
+.syncbar.error, .syncbar.relogin { background: #fde8e8; border-color: #f3b9b9; }
+.card.warn { border-left: 4px solid #d97706; }

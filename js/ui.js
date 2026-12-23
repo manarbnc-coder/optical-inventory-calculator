@@ -45,7 +45,7 @@ export function toast(msg) {
 }
 
 export function showError(err) {
-  if (err instanceof UserError || err?.name === 'BackupError') { alertDialog('Vérifiez', err.message); return; }
+  if (err instanceof UserError || err?.name === 'BackupError' || err?.name === 'CloudError') { alertDialog('Vérifiez', err.message); return; }
   console.error(err);
   const b = document.getElementById('banner');
   const quota = err && (err.name === 'QuotaExceededError' || /quota/i.test(err.message || ''));
@@ -189,4 +189,10 @@ export function deliverFile(filename, content, type) {
         onclick: () => { download(filename, blob, type); toast('Fichier enregistré dans Téléchargements'); close(true); },
       }, 'Enregistrer')),
   ]).then((v) => v === true);
+}
+
+/** Navigue vers hash ; réaffiche l'écran même si l'adresse est déjà la bonne. */
+export function go(hash) {
+  if (location.hash === hash) window.dispatchEvent(new HashChangeEvent('hashchange'));
+  else location.hash = hash;
 }

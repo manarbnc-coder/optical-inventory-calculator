@@ -1,9 +1,13 @@
 // Point d'entrée : démarrage, navigation (routes #/...), gestion globale des erreurs.
 import * as store from './store.js';
-import { h, fill, showError, state } from './ui.js';
+import { h, fill, showError, state, toast } from './ui.js';
 import { homeView, newView, historyView, sessionView, calcView } from './views-main.js';
 import { countView, locationView } from './views-count.js';
 import { setupView, settingsView, brandsView, locationsView, classesView } from './views-settings.js';
+import { accountView, forgotView, resetView, renderSyncBar, setRecoverySession } from './views-account.js';
+import * as sync from './sync.js';
+import { onRecordedWrite } from './db.js';
+import { readAuthHash, cloudEnabled } from './cloud.js';
 
 const routes = [
   [/^\/$/, homeView, 'home'],
@@ -18,6 +22,9 @@ const routes = [
   [/^\/settings\/brands$/, brandsView, 'settings'],
   [/^\/settings\/locations$/, locationsView, 'settings'],
   [/^\/settings\/classes$/, classesView, 'settings'],
+  [/^\/account$/, accountView, 'settings'],
+  [/^\/account\/forgot$/, forgotView, 'settings'],
+  [/^\/account\/reset$/, resetView, 'settings'],
 ];
 
 const view = document.getElementById('view');
@@ -26,7 +33,7 @@ let renderId = 0;
 async function render() {
   const id = ++renderId;
   let path = location.hash.replace(/^#/, '') || '/';
-  if (!state.settings.setupDone && path !== '/setup' && !path.startsWith('/settings')) path = '/setup';
+  if (!state.settings.setupDone && path !== '/setup' && !path.startsWith('/settings') && !path.startsWith('/account')) path = '/setup';
   const match = routes.find(([re]) => re.test(path)) || routes[0];
   const params = path.match(match[0])?.slice(1) || [];
   try {
@@ -66,7 +73,41 @@ function registerServiceWorker() {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
   }).catch((e) => console.warn('Service worker non enregistré', e));
 }
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => { if (!handleAuthHash()) render(); });
+
+// ---------------------------------------------------------------- compte magasin et synchronisation
+/**
+ * Retour d'un lien reçu par e-mail (confirmation du compte ou nouvelle clé) : les jetons sont lus,
+ * gardés en mémoire seulement, puis retirés de l'adresse. Retourne true si l'écran a été affiché.
+ */
+function handleAuthHash() {
+  if (!cloudEnabled()) return false;
+  const auth = readAuthHash(location.hash);
+  if (!auth) return false;
+  let target = '#/account';
+  if (auth.error) setTimeout(() => showError(Object.assign(new Error(`Lien refusé : ${auth.error}. Demandez un nouveau lien.`), { name: 'CloudError' })), 0);
+  else if (auth.type === 'recovery' && auth.session) { setRecoverySession(auth.session); target = '#/account/reset'; }
+  else setTimeout(() => toast('Adresse e-mail confirmée. Connectez-vous avec le nom du magasin, la ville et la clé.'), 0);
+  history.replaceState(null, '', location.pathname + location.search + target);
+  render();
+  return true;
+}
+
+async function setupCloud() {
+  await sync.load();
+  onRecordedWrite(() => sync.schedule());
+  sync.onChange(async (ev) => {
+    renderSyncBar();
+    if (ev.type !== 'data') return;
+    state.settings = await store.getSettings();
+    const el = document.activeElement;
+    const typing = el && ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName);
+    if (document.querySelector('dialog[open]') || typing) toast('Nouvelles données reçues d’un autre appareil.');
+    else render();
+  });
+  renderSyncBar();
+  sync.startAutoSync();
+}
 
 (async function start() {
   if (window.top !== window.self) {
@@ -75,9 +116,10 @@ window.addEventListener('hashchange', render);
   }
   try {
     state.settings = await store.init();
+    if (cloudEnabled()) await setupCloud();
     // Demande au navigateur de ne pas effacer les données automatiquement.
     if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
-    await render();
+    if (!handleAuthHash()) await render();
     registerServiceWorker();
   } catch (e) {
     fill(view, h('section', {}, h('h1', {}, 'Stockage local indisponible'),

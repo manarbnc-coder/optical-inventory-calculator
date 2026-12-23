@@ -4,7 +4,9 @@ import { parseBrandList, decodeText } from './csv.js';
 import { readFirstColumn } from './xlsx.js';
 import { backupSection } from './views-data.js';
 import { APP_VERSION } from './version.js';
-import { h, fill, fmt, safe, toast, confirmDialog, promptDialog, state } from './ui.js';
+import { cloudEnabled } from './cloud.js';
+import { getAccount } from './sync.js';
+import { h, fill, fmt, safe, toast, confirmDialog, promptDialog, state, go } from './ui.js';
 
 async function refreshSettings() { state.settings = await store.getSettings(); }
 
@@ -90,7 +92,7 @@ export async function setupView() {
       class: 'btn primary big', id: 'finish-setup', onclick: safe(async () => {
         await store.saveSettings({ shopName: store.cleanName(shop.value), setupDone: true });
         await refreshSettings();
-        location.hash = '#/';
+        go('#/');
       }),
     }, 'Terminer la configuration'));
 }
@@ -103,6 +105,7 @@ export async function settingsView() {
   const link = (href, title, sub) => h('a', { class: 'card link-row', href }, h('b', {}, title), h('span', { class: 'muted' }, sub), h('span', { class: 'chev' }, '›'));
   return h('section', {},
     h('h1', {}, 'Paramètres'),
+    cloudEnabled() ? link('#/account', 'Compte magasin', getAccount() ? `${getAccount().name} – ${getAccount().city}` : 'Non connecté (données sur cet appareil uniquement)') : null,
     h('form', {
       class: 'card', onsubmit: safe(async (e) => {
         e.preventDefault();
@@ -118,8 +121,10 @@ export async function settingsView() {
     await backupSection(),
     h('div', { class: 'card notice' },
       h('h3', {}, 'Confidentialité et sécurité'),
-      h('p', {}, 'Toutes les données d’inventaire restent sur cet appareil. Rien n’est envoyé sur Internet : ni compte, ni cloud, ni statistiques.'),
-      h('p', {}, h('b', {}, 'Important : '), 'l’application n’a pas de mot de passe. Toute personne qui a accès au téléphone déverrouillé peut voir et modifier l’inventaire. Le stockage local du navigateur n’est pas chiffré par l’application : protégez le téléphone avec un verrouillage d’écran.'),
+      getAccount()
+        ? h('p', {}, 'Les données de ce magasin sont enregistrées sur cet appareil ET en ligne (Supabase), envoyées uniquement par connexion chiffrée (HTTPS). Toute personne qui a le nom du magasin, la ville et la clé peut les voir et les modifier. Aucune statistique ni aucun suivi.')
+        : h('p', {}, 'Sans compte magasin, toutes les données d’inventaire restent sur cet appareil. Rien n’est envoyé sur Internet : ni cloud, ni statistiques.'),
+      h('p', {}, h('b', {}, 'Important : '), 'l’application ne demande pas de mot de passe à l’ouverture. Toute personne qui a accès au téléphone déverrouillé peut voir et modifier l’inventaire. Le stockage local du navigateur n’est pas chiffré par l’application : protégez le téléphone avec un verrouillage d’écran.'),
       h('p', {}, 'Effacer les données du navigateur ou désinstaller l’application supprime l’inventaire. Faites des sauvegardes régulières.')),
     h('p', { class: 'muted small center' }, `Version ${APP_VERSION}`));
 }

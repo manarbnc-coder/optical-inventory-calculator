@@ -4,7 +4,7 @@ import { buildReport, reportToXlsx, reportToPdf, fileBaseName, calcResultToXlsx 
 import {
   makeBackup, encryptBackup, parseBackupText, decryptBackup, validateBackup, checkPassword, MAX_BACKUP_BYTES,
 } from './backup.js';
-import { h, fill, fmt, safe, toast, confirmDialog, deliverFile, state } from './ui.js';
+import { h, fill, fmt, safe, toast, confirmDialog, deliverFile, state, go } from './ui.js';
 
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -34,7 +34,7 @@ export function exportButtons(sessionId) {
 
 const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
 
-async function createBackup({ encrypted, prefix = 'sauvegarde-inventaire', password } = {}) {
+export async function createBackup({ encrypted, prefix = 'sauvegarde-inventaire', password } = {}) {
   let text = await makeBackup(await store.exportData());
   if (encrypted) text = await encryptBackup(text, password);
   const saved = await deliverFile(`${prefix}_${stamp()}${encrypted ? '.chiffree' : ''}.json`, text, 'application/json');
@@ -77,7 +77,7 @@ function passwordDialog({ title, confirm }) {
   });
 }
 
-function typedConfirm({ title, message, word }) {
+export function typedConfirm({ title, message, word, okText = 'Restaurer' }) {
   return new Promise((resolve) => {
     const input = h('input', { type: 'text', id: 'confirm-word', autocomplete: 'off', placeholder: word });
     const dlg = h('dialog', { class: 'dialog' });
@@ -88,7 +88,7 @@ function typedConfirm({ title, message, word }) {
         h('label', { class: 'field' }, h('span', {}, `Tapez ${word} pour confirmer`), input),
         h('div', { class: 'row end' },
           h('button', { type: 'button', class: 'btn', onclick: () => close(false) }, 'Annuler'),
-          h('button', { type: 'submit', class: 'btn danger' }, 'Restaurer'))));
+          h('button', { type: 'submit', class: 'btn danger' }, okText))));
     document.body.append(dlg);
     dlg.showModal();
     input.focus();
@@ -128,7 +128,7 @@ async function restoreFromFile(file) {
   await store.replaceAllData(parsed.backup.data);
   state.settings = await store.getSettings();
   toast('Sauvegarde restaurée');
-  location.hash = '#/';
+  go('#/');
 }
 
 export async function backupSection() {

@@ -41,13 +41,33 @@ You asked me to make the remaining choices and record them for review. Each one 
 
 | # | Decision |
 |---|---|
-| 19 | A strict **Content-Security-Policy**: only the app's own scripts, and network connections only to its own address. Even a bug could not send data elsewhere. |
+| 19 | A strict **Content-Security-Policy**: only the app's own scripts, and network connections only to its own address (plus, once store accounts are configured, your Supabase project only). Even a bug could not send data elsewhere. |
 | 20 | **No HTML injection:** all text (brand names and so on) is inserted as plain text. There is no `innerHTML` or `eval` anywhere. |
 | 21 | **Encrypted backup:** AES-256-GCM, PBKDF2-SHA-256 with 600,000 iterations, random salt and IV, password of at least 8 characters. The password is never stored. |
 | 22 | The app **refuses to run inside a frame**, to protect against another site embedding it. |
 | 23 | Names are limited to 80 characters, and control characters are removed. |
 | 24 | ⚠ **No app password, by your choice.** Anyone with the unlocked phone can read or change the inventory, and the browser storage is not encrypted by the app. Use a phone screen lock. |
 | 25 | ⚠ **Shared origin on github.io.** Browser storage belongs to `https://<user>.github.io`. Any other site you publish on the same GitHub account could technically read this app's data. Do not publish untrusted pages on the same account, or use a separate GitHub account or custom domain for this app. |
+
+## Store accounts (v1.3.0, at your request)
+
+These change the original brief: a store's data now also goes online. Your answers: visible from any phone or computer; anyone can create an account; one account per store; existing data moves into a store; Supabase; offline counting that syncs later; recovery email; name + city.
+
+| # | Decision | Why |
+|---|---|---|
+| 26 | **Off by default.** With no Supabase address in `js/config.js`, the app is the same local-only app as v1.2. Without logging in, the app also stays usable in local-only mode. | Nothing goes online until you configure it and someone logs in. |
+| 27 | **One store = one account**, identified by name + city. Capitals, accents, spaces and punctuation are ignored ("optissimo / TUNIS" = "Optissimo / Tunis"). The database enforces uniqueness, not just the app. | Your rule, and it holds even with two phones signing up at once. |
+| 28 | **Access control in the database (Row Level Security).** A store can read and write only its own rows; nobody can delete rows; anonymous visitors can only check if a name is taken and look up the login email. Tested on a real PostgreSQL 16. | Safe even if someone modifies the app. |
+| 29 | **Keys** have 8–72 characters, are stored hashed by Supabase, and travel only over HTTPS. The app only ever holds the public key; the configuration tool refuses the secret key. | Standard Supabase security. |
+| 30 | **Sync:** every change is noted on the phone in the same save as the change itself, then sent in a batch (2 s later, when Internet returns, every minute, and when the app is reopened). Then changes from other phones are received. | Counting never waits for the network, and nothing is lost offline. |
+| 31 | ⚠ **Conflicts:** different lines from two phones add up normally. If two phones change the **same line**, the last one **sent** wins. | Simple and predictable. Merging the same line automatically could double-count. |
+| 32 | ⚠ **Two inventories started on two phones without Internet** both become "in progress". The home screen shows a warning and History lets you close one. | Nothing is closed or deleted automatically. |
+| 33 | **Logging in on a phone that already has its own data:** if the store is empty online, the phone's data moves into it (after confirmation). If the store already has data, a backup file is required first, then you type REMPLACER. Data is never merged or overwritten silently. | Your "never silently overwrite" rule. |
+| 34 | **Logging out** removes the store's data from that phone. It stays online. If changes are not yet sent, you are warned that they would be lost. | A phone handed to someone else shows nothing. |
+| 35 | ⚠ **Recovery email is visible** to anyone who knows the store's name and city. It is needed to log in with name + city + key without a server of our own. Use the shop's professional email. | The alternative was an extra paid server. |
+| 36 | ⚠ **Emails need a sending service.** Supabase's built-in email only reaches your own Supabase team (2 per hour). Until custom SMTP is set up, "Clé oubliée ?" shows a clear message, and "Confirm email" should stay off. See `docs/SUPABASE-SETUP.md`. | Supabase rule since September 2024. |
+| 37 | ⚠ **Free plan pause** after a week with too little activity. Data is kept, and the project is restored from the dashboard. | Supabase free-tier rule. |
+| 38 | A new key does not disconnect phones that are already connected. A phone that loses its connection asks for the key again, without losing pending changes. | Supabase behaviour. Log out a lost phone by changing the key, then it has to log in again once its session expires. |
 
 ## Verified by tests
 
@@ -62,4 +82,6 @@ Browser tests: 29, covering all 14 scenarios from your brief:
 - restart, offline mode, Excel and PDF content (read back with independent readers), backup and restore including the encrypted case and a wrong password;
 - invalid quantities and duplicate brands, a simulated full storage, and corrupted or modified backup files.
 
-Not tested here: installation on a real Android phone. That is the first thing to do once the app is online.
+Store accounts (v1.3.0): 5 sync unit tests; 6 security tests of `supabase/schema.sql` on a real PostgreSQL 16 (`tests/sql/run.sh`); 16 browser steps with several simulated phones and a simulated Supabase (`tests/e2e-accounts.mjs`): moving existing data, duplicate store, wrong key, offline counting, deletions, same-line conflict, another store's isolation, logout, lost key, expired connection, a phone with its own data, and email confirmation.
+
+Not tested here: installation on a real Android phone, and the real Supabase project (to be tested once you send the Project URL and public key). That is the first thing to do once the app is online.

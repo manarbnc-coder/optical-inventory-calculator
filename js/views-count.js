@@ -1,7 +1,7 @@
 // Counting workflow: location dashboard and the location (zone) counting screen.
 import * as store from './store.js';
 import { statusMap, progressCounts, locationTotals } from './calc.js';
-import { h, fill, fmt, fmtDate, safe, toast, confirmDialog, promptDialog, progressBar, badge, STATUS_LABEL, state, noSession } from './ui.js';
+import { h, fill, fmt, fmtDate, safe, toast, confirmDialog, promptDialog, progressBar, badge, STATUS_LABEL, state, noSession, go } from './ui.js';
 
 // Remembered between entries and locations so repeated counting is fast.
 const last = { brandId: '', target: '', type: '' };
@@ -226,7 +226,7 @@ export async function locationView(locationId) {
     await store.finishLocation(ses.id, locationId);
     const total = entries.reduce((a, e) => a + e.qty, 0);
     toast(`${loc.code} terminé — ${fmt(total)} lunettes enregistrées`);
-    location.hash = '#/count';
+    go('#/count');
   }
 
   async function reopen() {

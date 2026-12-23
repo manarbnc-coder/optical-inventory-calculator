@@ -118,9 +118,20 @@ What keeps it small:
 - `.gitignore` blocks exports (`*.xlsx`, `*.pdf`, `*.csv`), backups (`sauvegarde*.json`, `*.chiffree.json`) and test output.
 - **Never commit real shop data**: no backups, exports or customer files.
 
+## 7b. Store accounts (optional, v1.3.0)
+
+Off until configured. Setup steps: [docs/SUPABASE-SETUP.md](docs/SUPABASE-SETUP.md). Then:
+
+```bash
+node tools/configure-cloud.mjs https://<project>.supabase.co <public anon/publishable key>
+```
+
+Extra tests: `tests/sql/run.sh <psql connection options>` (security rules on a local PostgreSQL) and `tests/e2e-accounts.mjs` (run against a copy configured with `https://demo-project.supabase.co sb_publishable_TESTKEY`, see the top of that file).
+
 ## 8. Privacy and security summary
 
-- All data stays on the device (IndexedDB). The Content-Security-Policy blocks every network connection except to the app's own address, so the app cannot send data anywhere.
+- Without a store account, all data stays on the device (IndexedDB). The Content-Security-Policy blocks every network connection except to the app's own address and, once configured, your Supabase project.
+- With a store account, the store's data is also stored in your Supabase project, sent over HTTPS only, and readable by anyone with the store name, city and key. Database rules keep each store's data separate.
 - There is no analytics, telemetry, third-party script or font.
 - **There is no app password, by your choice.** Anyone who can use the unlocked phone can see and change the inventory. Browser storage is **not encrypted by this app**, so protect the phone with a screen lock.
 - An encrypted backup uses AES-256-GCM with a key derived from your password by PBKDF2-SHA-256 with 600,000 iterations. A plain backup is readable by anyone who has the file.

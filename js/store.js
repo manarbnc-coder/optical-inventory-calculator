@@ -66,7 +66,7 @@ export async function init() {
       s.locations.put({ id: uid(), code: `D${d}-S${k}`, group: 'Tiroir D' + d, capacity: 24, order: order++, archived: false });
     }
     return value;
-  });
+  }, { record: false }); // default values of this device: never sent on their own
 }
 
 export async function getSettings() {
@@ -444,7 +444,8 @@ export async function exportData() {
 /** Replaces ALL data in one transaction: if anything fails, the current data is left untouched. */
 export async function replaceAllData(data) {
   return tx(['meta', ...DATA_STORES], 'readwrite', async (s) => {
-    for (const n of DATA_STORES) s[n].clear();
+    // Delete one by one (not clear()) so that each deletion is also sent to the store account.
+    for (const n of DATA_STORES) for (const k of await req(s[n].getAllKeys())) s[n].delete(k);
     const st = data.settings;
     s.meta.put({ key: 'settings', value: { shopName: String(st.shopName || ''), targets: [...st.targets], types: [...st.types], setupDone: true } });
     for (const n of DATA_STORES) for (const row of data[n]) s[n].put(row);

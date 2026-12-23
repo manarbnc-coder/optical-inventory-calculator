@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { summarize, statusMap } from './calc.js';
 import {
   fill,
-  h, fmt, fmtDate, today, safe, toast, confirmDialog, progressBar, badge, breakdownTable, state, noSession,
+  h, fmt, fmtDate, today, safe, toast, confirmDialog, progressBar, badge, breakdownTable, state, noSession, go,
 } from './ui.js';
 import { exportButtons, backupReminder, exportCalcResult } from './views-data.js';
 import { currentLayout, checkLayout, layoutCount, describeLayout, ZONE_RE, SECTION_RE } from './layout.js';
@@ -49,7 +49,10 @@ export async function homeView() {
   const data = await store.getSessionData(ses.id);
   const r = summarize(data);
   const left = r.locationsTotal - r.locationsCompleted;
+  const openCount = (await store.listSessions()).filter((s) => s.status === 'open').length;
   return h('section', {}, header, await backupReminder(),
+    openCount > 1 ? h('div', { class: 'card warn', id: 'two-open' }, h('h3', {}, 'Plusieurs inventaires en cours'),
+      h('p', { class: 'small' }, `${openCount} inventaires sont en cours (démarrés sur deux appareils sans Internet). Ouvrez l’Historique et clôturez celui qui ne sert pas.`)) : null,
     h('div', { class: 'card current' },
       h('div', { class: 'row between' }, h('h2', {}, ses.title), h('span', { class: 'badge in_progress' }, 'En cours')),
       h('p', { class: 'muted' }, fmtDate(ses.date)),
@@ -65,7 +68,7 @@ export async function homeView() {
       h('h3', {}, 'Terminer l’inventaire'),
       h('p', { class: 'muted' }, 'Quand tous les emplacements sont comptés, clôturez l’inventaire pour le conserver dans l’Historique.'),
       h('button', {
-        class: 'btn', onclick: safe(async () => { if (await closeInventory(ses)) location.hash = `#/history/${ses.id}`; }),
+        class: 'btn', onclick: safe(async () => { if (await closeInventory(ses)) go(`#/history/${ses.id}`); }),
       }, 'Clôturer l’inventaire')));
 }
 
@@ -109,7 +112,7 @@ export async function newView() {
       await store.applyLayout(layout);
       const ses = await store.startSession({ title: title.value, date: date.value });
       toast(`Inventaire « ${ses.title} » démarré`);
-      location.hash = '#/count';
+      go('#/count');
     }),
   },
   h('label', { class: 'field' }, h('span', {}, 'Titre (facultatif)'), title),
@@ -175,7 +178,10 @@ export async function sessionView(id) {
     breakdownTable('Par emplacement (terminés)', r.byLocation, locLabel(data)),
     notDone.length ? h('div', { class: 'card' }, h('h3', {}, 'Non terminés'),
       h('ul', { class: 'plain' }, notDone.map((l) => h('li', {}, `${locLabel(data)(l)} — `, badge(st.get(l)))))) : null,
-    exportButtons(ses.id));
+    exportButtons(ses.id),
+    ses.status === 'open' ? h('div', { class: 'card' }, h('button', {
+      class: 'btn', id: 'close-session', onclick: safe(async () => { if (await closeInventory(ses)) go('#/history'); }),
+    }, 'Clôturer cet inventaire')) : null);
 }
 
 // ---------------------------------------------------------------- calculator
