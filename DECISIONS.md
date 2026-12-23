@@ -67,6 +67,7 @@ These change the original brief: a store's data now also goes online. Your answe
 | 35 | ⚠ **Recovery email is visible** to anyone who knows the store's name and city. It is needed to log in with name + city + key without a server of our own. Use the shop's professional email. | The alternative was an extra paid server. |
 | 36 | ⚠ **Emails need a sending service.** Supabase's built-in email only reaches your own Supabase team (2 per hour). Until custom SMTP is set up, "Clé oubliée ?" shows a clear message, and "Confirm email" should stay off. See `docs/SUPABASE-SETUP.md`. | Supabase rule since September 2024. |
 | 37 | ⚠ **Free plan pause** after a week with too little activity. Data is kept, and the project is restored from the dashboard. | Supabase free-tier rule. |
+| 37b | **"Confirm email" is off** (your choice). A store can be created without checking its email. Turn it back on once an email-sending service (custom SMTP) is set up in Supabase; the app already handles confirmation. | Supabase's built-in email can't reach other shops. |
 | 38 | A new key does not disconnect phones that are already connected. A phone that loses its connection asks for the key again, without losing pending changes. | Supabase behaviour. Log out a lost phone by changing the key, then it has to log in again once its session expires. |
 
 ## Verified by tests
@@ -84,4 +85,6 @@ Browser tests: 29, covering all 14 scenarios from your brief:
 
 Store accounts (v1.3.0): 5 sync unit tests; 6 security tests of `supabase/schema.sql` on a real PostgreSQL 16 (`tests/sql/run.sh`); 16 browser steps with several simulated phones and a simulated Supabase (`tests/e2e-accounts.mjs`): moving existing data, duplicate store, wrong key, offline counting, deletions, same-line conflict, another store's isolation, logout, lost key, expired connection, a phone with its own data, and email confirmation.
 
-Not tested here: installation on a real Android phone, and the real Supabase project (to be tested once you send the Project URL and public key). That is the first thing to do once the app is online.
+Not tested here: installation on a real Android phone, 
+
+Real Supabase project (`tests/live-check.mjs`, 8 checks, all passing on 2026-12-23): store creation, sync between two phones including offline counting, another store blocked from reading, writing, changing or deleting, a duplicate store refused by the server, a wrong key, and logout then login again. That is the first thing to do once the app is online.
