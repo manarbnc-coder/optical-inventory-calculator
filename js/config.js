@@ -3,5 +3,5 @@
 // NE JAMAIS mettre ici la clé « service_role » / secrète.
 // Laisser vide = application 100 % locale, sans comptes magasins.
 // Pour remplir : node tools/configure-cloud.mjs <URL> <clé publique>
-export const CLOUD_URL = '';
-export const CLOUD_KEY = '';
+export const CLOUD_URL = 'https://fyswgflxrxplnhgacaox.supabase.co';
+export const CLOUD_KEY = 'sb_publishable_lUidphyZf6B96oPypyidhw_Cot7o-mc';
