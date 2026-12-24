@@ -138,3 +138,19 @@ test('backups: version 1 files still restore; version 2 holds the shop data', as
   const v1x = { ...v1data, customers: [] };
   await assert.rejects(validateBackup({ ...v1, data: v1x, sha256: createHash('sha256').update(JSON.stringify(v1x)).digest('hex') }), /inattendu/);
 });
+
+test('numéros identiques (deux appareils hors ligne) : -B pour la plus récente, même résultat partout', async () => {
+  const { displayNumbers } = await import('../js/shop-rules.js');
+  const orders = [
+    { id: 'b', number: '2026-0005', createdAt: 20 },
+    { id: 'a', number: '2026-0005', createdAt: 10 },
+    { id: 'c', number: '2026-0006', createdAt: 30 },
+    { id: 'z', number: '2026-0005', createdAt: 20 },
+  ];
+  const m = displayNumbers(orders);
+  assert.equal(m.get('a'), '2026-0005');
+  assert.equal(m.get('b'), '2026-0005-B');
+  assert.equal(m.get('z'), '2026-0005-C');
+  assert.equal(m.get('c'), '2026-0006');
+  assert.deepEqual([...displayNumbers([...orders].reverse())].sort(), [...m].sort());
+});

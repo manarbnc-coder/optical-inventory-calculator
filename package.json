@@ -1,6 +1,6 @@
 {
   "name": "optical-inventory",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Offline inventory calculator for a small optical shop (PWA, no server, no dependencies).",
   "type": "module",

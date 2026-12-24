@@ -130,6 +130,25 @@ export function nextOrderNumber(existing, year) {
   return `${year}-${String(max + 1).padStart(4, '0')}`;
 }
 
+/**
+ * Numéros affichés. Deux appareils hors ligne peuvent donner le même numéro : la première commande
+ * (date de création, puis identifiant) garde le numéro, les suivantes reçoivent -B, -C…
+ * Le résultat est le même sur tous les appareils. Retourne Map(id → numéro affiché).
+ */
+export function displayNumbers(orders) {
+  const groups = new Map();
+  for (const o of orders) {
+    if (!groups.has(o.number)) groups.set(o.number, []);
+    groups.get(o.number).push(o);
+  }
+  const out = new Map();
+  for (const [num, list] of groups) {
+    list.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    list.forEach((o, i) => out.set(o.id, i === 0 ? num : `${num}-${String.fromCharCode(65 + Math.min(i, 25))}`));
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- contrôle des enregistrements
 const isStr = (v, max = 500) => typeof v === 'string' && v.length > 0 && v.length < max;
 const optStr = (v, max = 2000) => v == null || (typeof v === 'string' && v.length < max);

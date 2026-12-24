@@ -1,0 +1,150 @@
+// Tests navigateur — magasin sur deux appareils (faux serveur Supabase) : stock, ventes hors ligne,
+// numéros en double, paiements, ordonnances jamais envoyées.
+// Lancer comme tests/e2e-accounts.mjs (copie configurée sur https://demo-project.supabase.co).
+import { createRequire } from 'node:module';
+import { execSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { createMock } from './mock-supabase.mjs';
+let pw;
+try { pw = await import('playwright'); } catch { pw = createRequire(execSync('npm root -g').toString().trim() + '/')('playwright'); }
+const { chromium } = pw;
+
+const URL = process.env.APP_URL || 'http://localhost:8767/';
+const CLOUD = 'https://demo-project.supabase.co';
+const mock = createMock({ origin: CLOUD });
+const browser = await chromium.launch();
+const results = [];
+const errors = [];
+const sent = [];
+async function step(name, fn) {
+  try { await fn(); results.push(['PASS', name]); } catch (e) {
+    results.push(['FAIL', name, e.message.split('\n')[0]]);
+    if (process.env.DEBUG) for (const d of [A, B]) console.log('--', d.name, d.page.url(), (await d.page.locator('body').textContent().catch(() => '')).slice(0, 500));
+  }
+}
+async function newDevice(name) {
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, serviceWorkers: 'block' });
+  ctx.setDefaultTimeout(8000);
+  await ctx.route(`${CLOUD}/**`, (r) => { sent.push(r.request().postData() || ''); return mock.handle(r, name); });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
+  return { ctx, page, name };
+}
+const ev = (d, code) => d.page.evaluate(code);
+const shop = (d, body) => ev(d, `(async () => { const s = await import('./js/shop.js'); ${body} })()`);
+async function syncNow(d) {
+  const r = await ev(d, `(async () => { const sy = await import('./js/sync.js'); await sy.syncNow(); return sy.getStatus ? sy.getStatus() : null; })()`);
+  return r;
+}
+async function login(d) {
+  await d.page.goto(URL);
+  await d.page.waitForSelector('#finish-setup');
+  await d.page.click('#finish-setup');
+  await d.page.waitForSelector('text=Aucun inventaire en cours');
+  await d.page.goto(URL + '#/account');
+  await d.page.fill('#login-name', 'Optique Test');
+  await d.page.fill('#login-city', 'Sousse');
+  await d.page.fill('#login-key', 'cle-du-magasin-1');
+  await d.page.click('#login-submit');
+  await d.page.waitForFunction(() => /Synchronisé/.test((document.querySelector('#acc-status')?.textContent || '') + (document.querySelector('#sync')?.textContent || '')) || !!document.querySelector('dialog[open]'));
+  if (await d.page.locator('dialog[open]').count()) await d.page.locator('dialog[open] .row.end .btn').last().click();
+  await d.page.waitForFunction(() => /Synchronisé/.test((document.querySelector('#acc-status')?.textContent || '') + (document.querySelector('#sync')?.textContent || '')));
+}
+const stockOf = (d, pid) => shop(d, `return (await s.getProduct(${JSON.stringify(pid)})).stock;`);
+
+const uid = mock.addUser({ name: 'Optique Test', city: 'Sousse' }, 'test@example.com', 'cle-du-magasin-1');
+const A = await newDevice('A');
+const B = await newDevice('B');
+let pid, cust;
+
+await step('Deux appareils connectés au même magasin', async () => {
+  await login(A);
+  await login(B);
+});
+
+await step('Produit + livraison de 5 sur A → visibles sur B avec le même stock', async () => {
+  pid = await shop(A, `const p = await s.addProduct({ ref: 'RB5154', category: 'frame_medical', salePrice: 250000 });
+    await s.recordMovement({ productId: p.id, reason: 'purchase', qty: 5 }); return p.id;`);
+  cust = await shop(A, `return (await s.addCustomer({ name: 'Sami', phone: '55 111 222' })).id;`);
+  await syncNow(A);
+  await syncNow(B);
+  assert.equal(await stockOf(B, pid), 5);
+  assert.equal((await shop(B, 'return (await s.listCustomers()).length;')), 1);
+});
+
+await step('Ventes hors ligne sur les deux appareils : stock final 2 partout, numéros 0001 et 0001-B', async () => {
+  mock.offline.add('A'); mock.offline.add('B');
+  await shop(A, `await s.saveNewOrder({ id: 'sale-A', kind: 'direct', customerId: ${JSON.stringify(cust)}, lines: [{ id: 'l1', productId: ${JSON.stringify(pid)}, qty: 2, unitPrice: 250000 }], payment: { amount: 100000, method: 'cash' } });`);
+  await new Promise((r) => setTimeout(r, 20));
+  await shop(B, `await s.saveNewOrder({ id: 'sale-B', kind: 'direct', lines: [{ id: 'l1', productId: ${JSON.stringify(pid)}, qty: 1, unitPrice: 250000 }] });`);
+  assert.equal(await stockOf(A, pid), 3);
+  assert.equal(await stockOf(B, pid), 4);
+  mock.offline.clear();
+  await syncNow(A); await syncNow(B); await syncNow(A);
+  assert.equal(await stockOf(A, pid), 2);
+  assert.equal(await stockOf(B, pid), 2);
+  const numsA = await shop(A, 'return (await s.listOrders()).map((o) => o.id + "=" + o.number).sort();');
+  const numsB = await shop(B, 'return (await s.listOrders()).map((o) => o.id + "=" + o.number).sort();');
+  assert.deepEqual(numsA, numsB);
+  assert.ok(numsA.some((n) => /-0001$/.test(n)) && numsA.some((n) => /-0001-B$/.test(n)), numsA.join(', '));
+});
+
+await step('Paiement sur B, reste à payer à jour sur A ; la sortie de stock n’est jamais doublée', async () => {
+  await shop(B, `await s.addPayment('sale-A', { amount: 400000, method: 'card' });`);
+  await syncNow(B); await syncNow(A);
+  const due = await shop(A, `return (await s.getOrder('sale-A')).balance.due;`);
+  assert.equal(due, 0);
+  // l'enregistrement de la vente renvoyé par un autre appareil ne crée pas une deuxième sortie
+  await shop(B, `await s.saveNewOrder({ id: 'sale-A', kind: 'direct', lines: [{ id: 'l1', productId: ${JSON.stringify(pid)}, qty: 2, unitPrice: 250000 }] });`);
+  await syncNow(B); await syncNow(A);
+  assert.equal(await stockOf(A, pid), 2);
+});
+
+await step('Annulation sur A → stock remis sur B', async () => {
+  await shop(A, `await s.setOrderStatus('sale-B', 'cancelled');`);
+  await syncNow(A); await syncNow(B);
+  assert.equal(await stockOf(B, pid), 3);
+  assert.equal(await shop(B, `return (await s.getOrder('sale-B')).order.status;`), 'cancelled');
+});
+
+await step('Ordonnance saisie sur A : jamais envoyée, absente de B ; la fiche B l’indique', async () => {
+  await shop(A, `await s.setPrescriptionDevice(true); await s.addPrescription(${JSON.stringify(cust)}, { od: { sph: '-2,00' }, og: { sph: '-2,25' }, date: '2026-12-01', notes: 'TEST-ORDONNANCE-SECRETE' });`);
+  await syncNow(A); await syncNow(B);
+  assert.ok(!sent.some((b) => b.includes('TEST-ORDONNANCE-SECRETE') || b.includes('prescriptions')), 'ordonnance envoyée !');
+  assert.ok(!mock.storeRows(uid).some((r) => r.kind === 'prescriptions'));
+  await B.page.goto(URL + `#/clients/${cust}`);
+  await B.page.waitForSelector('#rx-elsewhere');
+  await A.page.goto(URL + `#/clients/${cust}`);
+  await A.page.waitForSelector('#rx-card .rx');
+});
+
+await step('Stock de départ créé sur A : B ne peut pas le créer une deuxième fois', async () => {
+  const sesId = await ev(A, `(async () => {
+    const st = await import('./js/store.js');
+    await st.addBrands(['Gucci']);
+    const gu = (await st.listBrands()).find((b) => b.name === 'Gucci').id;
+    const ses = await st.startSession({ title: 'Inv', date: '2026-12-20' });
+    await st.addEntry({ sessionId: ses.id, locationId: ses.locationIds[0], brandId: gu, target: 'Femme', type: 'Médical', qty: 7 });
+    await st.finishLocation(ses.id, ses.locationIds[0]);
+    await st.closeSession(ses.id);
+    return ses.id; })()`);
+  await syncNow(A); await syncNow(B);
+  await shop(A, `await s.applyOpening(${JSON.stringify(sesId)});`);
+  await syncNow(A); await syncNow(B);
+  const st = await shop(B, 'return await s.openingStatus();');
+  assert.equal(st.done, true);
+  const err = await shop(B, `try { await s.applyOpening(${JSON.stringify(sesId)}); return 'ok'; } catch (e) { return e.message; }`);
+  assert.match(err, /déjà été créé/);
+  const total = await shop(B, `const { products, levels } = await s.listProducts(); return products.filter((p) => p.id.startsWith('grp:')).reduce((a, p) => a + (levels.get(p.id) || 0), 0);`);
+  assert.equal(total, 7);
+});
+
+await step('Aucune erreur JavaScript', async () => {
+  assert.deepEqual(errors, []);
+});
+
+await browser.close();
+for (const r of results) console.log(r.join(' | '));
+const failed = results.filter((r) => r[0] === 'FAIL').length;
+console.log(failed ? `${failed} test(s) en échec` : 'Tous les tests passent');
+process.exit(failed ? 1 : 0);

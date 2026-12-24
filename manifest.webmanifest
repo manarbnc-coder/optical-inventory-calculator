@@ -1,7 +1,7 @@
 {
-  "name": "Inventaire Optique",
-  "short_name": "Inventaire",
-  "description": "Calculatrice d’inventaire hors ligne pour magasin d’optique",
+  "name": "OptiStock",
+  "short_name": "OptiStock",
+  "description": "Gestion de magasin d’optique : inventaire, stock, clients, ventes",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

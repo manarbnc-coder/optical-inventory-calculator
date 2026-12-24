@@ -1,0 +1,473 @@
+// Gestion du magasin : produits, stock, clients, ordonnances, ventes, commandes, paiements.
+// Toutes les règles qui protègent les données sont ici, pour que l'interface ne puisse pas les contourner.
+// Chaque opération se fait en UNE transaction : soit tout est enregistré, soit rien.
+import { tx, req } from './db.js';
+import { UserError, uid, cleanName } from './store.js';
+import {
+  CATEGORIES, PAY_METHODS, ORDER_STATUSES, MOVE_REASONS, stockLevels, openingStock, splitMovements,
+  orderBalance, orderTotal, displayNumbers, saleMoveId, cancelMoveId, checkDirectSale, nextOrderNumber, checkShopRecord, isMoney,
+} from './shop-rules.js';
+
+const getAll = (store, index, key) => req(index ? store.index(index).getAll(key) : store.getAll());
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const text = (v, max, what) => {
+  const s = cleanName(v);
+  if (s.length > max) throw new UserError(`${what} : ${max} caractères au maximum.`);
+  return s;
+};
+const isoDate = (v) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+const must = (kind, rec) => {
+  if (!checkShopRecord(kind, rec)) throw new UserError('Données incorrectes : vérifiez les champs saisis.');
+  return rec;
+};
+
+// ---------------------------------------------------------------- produits et stock
+export async function listProducts() {
+  return tx(['products', 'movements', 'brands'], 'readonly', async (s) => {
+    const [products, movements, brands] = await Promise.all([getAll(s.products), getAll(s.movements), getAll(s.brands)]);
+    return { products, levels: stockLevels(movements), brands: new Map(brands.map((b) => [b.id, b])) };
+  });
+}
+
+export async function getProduct(id) {
+  return tx(['products', 'movements', 'brands', 'orders'], 'readonly', async (s) => {
+    const p = await req(s.products.get(id));
+    if (!p) return null;
+    const moves = (await getAll(s.movements, 'product', id)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.createdAt - a.createdAt);
+    const brand = p.brandId ? await req(s.brands.get(p.brandId)) : null;
+    const children = (await getAll(s.products)).filter((x) => x.parentId === id);
+    return { product: p, brand, moves, stock: moves.reduce((a, m) => a + m.qty, 0), children };
+  });
+}
+
+function productFrom(d, base = {}) {
+  const now = Date.now();
+  if (!CATEGORIES.includes(d.category)) throw new UserError('Choisissez une catégorie.');
+  const p = {
+    ...base,
+    ref: text(d.ref, 60, 'Référence'),
+    name: text(d.name, 120, 'Désignation'),
+    brandId: d.brandId || null,
+    category: d.category,
+    target: d.target || base.target || null,
+    salePrice: d.salePrice ?? null,
+    purchasePrice: d.purchasePrice ?? null,
+    archived: !!base.archived,
+    updatedAt: now,
+  };
+  if (!p.ref && !p.name && !p.brandId) throw new UserError('Indiquez au moins une référence, une marque ou une désignation.');
+  return p;
+}
+
+/** Nouveau produit. Une référence déjà utilisée (même marque) est refusée. */
+export async function addProduct(d) {
+  return tx(['products', 'brands'], 'readwrite', async (s) => {
+    const p = productFrom(d, { id: uid(), parentId: d.parentId || null, createdAt: Date.now() });
+    if (p.brandId && !(await req(s.brands.get(p.brandId)))) throw new UserError('Marque introuvable.');
+    if (p.ref) {
+      const same = (await getAll(s.products)).find((x) => !x.archived && x.ref.toLowerCase() === p.ref.toLowerCase() && (x.brandId || null) === p.brandId);
+      if (same) throw new UserError(`La référence « ${p.ref} » existe déjà pour cette marque.`);
+    }
+    s.products.put(must('products', p));
+    return p;
+  });
+}
+
+export async function updateProduct(id, d) {
+  return tx(['products'], 'readwrite', async (s) => {
+    const cur = await req(s.products.get(id));
+    if (!cur) throw new UserError('Ce produit n’existe plus.');
+    const p = productFrom(d, cur);
+    if (p.ref) {
+      const same = (await getAll(s.products)).find((x) => x.id !== id && !x.archived && x.ref.toLowerCase() === p.ref.toLowerCase() && (x.brandId || null) === p.brandId);
+      if (same) throw new UserError(`La référence « ${p.ref} » existe déjà pour cette marque.`);
+    }
+    s.products.put(must('products', p));
+  });
+}
+
+/** Un produit n'est jamais supprimé (son historique compte) : il est archivé, et peut être réactivé. */
+export async function setProductArchived(id, archived) {
+  return tx(['products'], 'readwrite', async (s) => {
+    const cur = await req(s.products.get(id));
+    if (!cur) throw new UserError('Ce produit n’existe plus.');
+    s.products.put({ ...cur, archived, updatedAt: Date.now() });
+  });
+}
+
+const MANUAL = { purchase: 1, return: 1, loss: -1, adjustment: 0 };
+/**
+ * Entrée ou sortie manuelle. qty > 0. purchase/return ajoutent, loss retire,
+ * adjustment : sign = +1 ou -1. Une sortie ne peut pas rendre le stock négatif.
+ */
+export async function recordMovement({ productId, reason, qty, sign, date, note }) {
+  if (!(reason in MANUAL)) throw new UserError('Type de mouvement incorrect.');
+  if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 999999) throw new UserError('La quantité doit être un nombre entier supérieur à 0.');
+  const dir = MANUAL[reason] || (sign < 0 ? -1 : 1);
+  return tx(['products', 'movements'], 'readwrite', async (s) => {
+    const p = await req(s.products.get(productId));
+    if (!p) throw new UserError('Ce produit n’existe plus.');
+    const stock = (await getAll(s.movements, 'product', productId)).reduce((a, m) => a + m.qty, 0);
+    if (dir < 0 && qty > stock) throw new UserError(`Stock insuffisant : ${stock} disponible(s).`);
+    const mv = { id: uid(), productId, qty: dir * qty, reason, date: isoDate(date) || todayIso(), note: text(note, 300, 'Remarque') || null, createdAt: Date.now() };
+    s.movements.put(must('movements', mv));
+    return mv;
+  });
+}
+
+// ---------------------------------------------------------------- stock de départ
+/** Dernier inventaire clôturé, et si le stock de départ a déjà été créé. */
+export async function openingStatus() {
+  return tx(['meta', 'sessions', 'movements'], 'readonly', async (s) => {
+    const settings = (await req(s.meta.get('settings')))?.value || {};
+    const opening = (await getAll(s.movements)).filter((m) => m.reason === 'opening');
+    const closed = (await getAll(s.sessions)).filter((x) => x.status === 'closed')
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.closedAt || 0) - (a.closedAt || 0));
+    return { done: !!settings.stockStartedFrom || opening.length > 0, from: settings.stockStartedFrom || opening[0]?.sessionId || null, latest: closed[0] || null };
+  });
+}
+
+/** Aperçu (sans rien enregistrer) du stock de départ à partir d'un inventaire clôturé. */
+export async function previewOpening(sessionId) {
+  return tx(['sessions', 'entries', 'progress', 'brands', 'products'], 'readonly', async (s) => {
+    const session = await req(s.sessions.get(sessionId));
+    const entries = await getAll(s.entries, 'session', sessionId);
+    const progress = await getAll(s.progress, 'session', sessionId);
+    const brands = new Map((await getAll(s.brands)).map((b) => [b.id, b]));
+    const existing = new Map((await getAll(s.products)).map((p) => [p.id, p]));
+    return openingStock({ session, entries, progress, brands, existingProducts: existing });
+  });
+}
+
+/**
+ * Crée le stock de départ UNE seule fois. L'inventaire n'est pas modifié.
+ * Les identifiants sont fixes : si un autre appareil le fait aussi, le stock n'est pas doublé.
+ */
+export async function applyOpening(sessionId) {
+  return tx(['meta', 'sessions', 'entries', 'progress', 'brands', 'products', 'movements'], 'readwrite', async (s) => {
+    const settingsRow = await req(s.meta.get('settings'));
+    if (settingsRow?.value?.stockStartedFrom) throw new UserError('Le stock de départ a déjà été créé.');
+    if ((await getAll(s.movements)).some((m) => m.reason === 'opening')) throw new UserError('Le stock de départ a déjà été créé.');
+    const session = await req(s.sessions.get(sessionId));
+    if (!session || session.status !== 'closed') throw new UserError('Choisissez un inventaire clôturé.');
+    const entries = await getAll(s.entries, 'session', sessionId);
+    const progress = await getAll(s.progress, 'session', sessionId);
+    const brands = new Map((await getAll(s.brands)).map((b) => [b.id, b]));
+    const existing = new Map((await getAll(s.products)).map((p) => [p.id, p]));
+    const r = openingStock({ session, entries, progress, brands, existingProducts: existing });
+    for (const p of r.products) s.products.put(must('products', p));
+    for (const m of r.movements) s.movements.put(must('movements', m));
+    s.meta.put({ key: 'settings', value: { ...settingsRow.value, stockStartedFrom: sessionId } });
+    return r;
+  });
+}
+
+/**
+ * Répartit le stock d'un produit « groupe » en références.
+ * parts : [{ ref, name, qty, salePrice }]. Crée les références (même marque, cible et catégorie).
+ */
+export async function splitIntoReferences(groupId, parts, date) {
+  return tx(['products', 'movements'], 'readwrite', async (s) => {
+    const g = await req(s.products.get(groupId));
+    if (!g) throw new UserError('Ce produit n’existe plus.');
+    const available = (await getAll(s.movements, 'product', groupId)).reduce((a, m) => a + m.qty, 0);
+    const all = await getAll(s.products);
+    const seen = new Set();
+    const created = parts.map((part) => {
+      const ref = text(part.ref, 60, 'Référence');
+      if (!ref) throw new UserError('Chaque ligne doit avoir une référence.');
+      const k = ref.toLowerCase();
+      if (seen.has(k)) throw new UserError(`La référence « ${ref} » est en double.`);
+      seen.add(k);
+      const existing = all.find((x) => !x.archived && x.ref.toLowerCase() === k && (x.brandId || null) === (g.brandId || null));
+      if (existing) return { product: existing, qty: part.qty, isNew: false };
+      return {
+        product: must('products', {
+          id: uid(), ref, name: text(part.name, 120, 'Désignation') || g.name, brandId: g.brandId, category: g.category, target: g.target,
+          parentId: groupId, salePrice: part.salePrice ?? g.salePrice ?? null, purchasePrice: g.purchasePrice ?? null,
+          archived: false, createdAt: Date.now(), updatedAt: Date.now(),
+        }),
+        qty: part.qty, isNew: true,
+      };
+    });
+    let moves;
+    try {
+      moves = splitMovements({ groupId, available, parts: created.map((c) => ({ productId: c.product.id, qty: c.qty })), splitId: `split:${uid()}`, date: isoDate(date) || todayIso() });
+    } catch (e) { throw new UserError(e.message); }
+    for (const c of created) if (c.isNew) s.products.put(c.product);
+    for (const m of moves) s.movements.put(must('movements', m));
+    return created.map((c) => c.product);
+  });
+}
+
+// ---------------------------------------------------------------- clients
+export async function listCustomers() {
+  return tx(['customers'], 'readonly', (s) => getAll(s.customers));
+}
+
+function customerFrom(d, base) {
+  const name = text(d.name, 120, 'Nom');
+  if (!name) throw new UserError('Indiquez le nom du client.');
+  const phone = text(d.phone, 30, 'Téléphone');
+  if (phone && !/^[+\d][\d\s.\-()]{3,}$/.test(phone)) throw new UserError('Numéro de téléphone incorrect.');
+  return must('customers', { ...base, name, phone: phone || null, address: text(d.address, 300, 'Adresse') || null, birthDate: isoDate(d.birthDate), updatedAt: Date.now() });
+}
+
+export async function addCustomer(d) {
+  return tx(['customers'], 'readwrite', async (s) => {
+    const c = customerFrom(d, { id: uid(), createdAt: Date.now(), archived: false });
+    s.customers.put(c);
+    return c;
+  });
+}
+
+export async function updateCustomer(id, d) {
+  return tx(['customers'], 'readwrite', async (s) => {
+    const cur = await req(s.customers.get(id));
+    if (!cur) throw new UserError('Ce client n’existe plus.');
+    s.customers.put(customerFrom(d, cur));
+  });
+}
+
+/** Un client n'est jamais supprimé : archivé (caché des listes), son historique reste. */
+export async function setCustomerArchived(id, archived) {
+  return tx(['customers'], 'readwrite', async (s) => {
+    const cur = await req(s.customers.get(id));
+    if (!cur) throw new UserError('Ce client n’existe plus.');
+    s.customers.put({ ...cur, archived, updatedAt: Date.now() });
+  });
+}
+
+export async function getCustomer(id) {
+  return tx(['customers', 'orders', 'payments', 'prescriptions'], 'readonly', async (s) => {
+    const customer = await req(s.customers.get(id));
+    if (!customer) return null;
+    const nums = displayNumbers(await getAll(s.orders));
+    const orders = (await getAll(s.orders, 'customer', id)).map((o) => ({ ...o, number: nums.get(o.id) }))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+    const payments = await getAll(s.payments);
+    const prescriptions = (await getAll(s.prescriptions, 'customer', id)).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+    return { customer, orders: orders.map((o) => ({ ...o, balance: orderBalance(o, payments) })), prescriptions };
+  });
+}
+
+// ---------------------------------------------------------------- ordonnances (sur cet appareil seulement)
+export async function isPrescriptionDevice() {
+  return tx('meta', 'readonly', async (s) => !!(await req(s.meta.get('rxDevice')))?.value);
+}
+export async function setPrescriptionDevice(on) {
+  return tx('meta', 'readwrite', (s) => { s.meta.put({ key: 'rxDevice', value: !!on }); }, { record: false });
+}
+
+const num = (v, min, max, step, what) => {
+  const t = String(v ?? '').trim().replace(',', '.');
+  if (t === '') return null;
+  const n = Number(t);
+  if (!Number.isFinite(n) || n < min || n > max) throw new UserError(`${what} : valeur entre ${min} et ${max}.`);
+  if (step && Math.abs(Math.round(n / step) * step - n) > 1e-9) throw new UserError(`${what} : par pas de ${String(step).replace('.', ',')}.`);
+  return n;
+};
+function eyeFrom(e = {}, label) {
+  return {
+    sph: num(e.sph, -30, 30, 0.25, `SPH ${label}`),
+    cyl: num(e.cyl, -15, 15, 0.25, `CYL ${label}`),
+    axe: num(e.axe, 0, 180, 1, `AXE ${label}`),
+    add: num(e.add, 0, 5, 0.25, `ADD ${label}`),
+  };
+}
+function prescriptionFrom(d) {
+  const od = eyeFrom(d.od, 'OD'), og = eyeFrom(d.og, 'OG');
+  for (const [e, l] of [[od, 'OD'], [og, 'OG']]) {
+    if (e.cyl != null && e.cyl !== 0 && e.axe == null) throw new UserError(`AXE ${l} : obligatoire quand il y a un CYL.`);
+  }
+  if (!isoDate(d.date)) throw new UserError('Indiquez la date de l’ordonnance.');
+  return { od, og, pd: num(d.pd, 40, 80, 0.5, 'Écart pupillaire'), date: d.date, doctor: text(d.doctor, 120, 'Ophtalmologue') || null, notes: text(d.notes, 1000, 'Notes') || null };
+}
+
+async function guardRx(s) {
+  if (!(await req(s.meta.get('rxDevice')))?.value) throw new UserError('Les ordonnances se saisissent uniquement sur l’ordinateur des ordonnances (Paramètres).');
+  const acc = (await req(s.meta.get('account')))?.value;
+  return acc?.storeId || null;
+}
+
+/** Nouvelle ordonnance : jamais à la place d'une ancienne. */
+export async function addPrescription(customerId, d) {
+  return tx(['meta', 'customers', 'prescriptions'], 'readwrite', async (s) => {
+    const storeId = await guardRx(s);
+    if (!(await req(s.customers.get(customerId)))) throw new UserError('Ce client n’existe plus.');
+    const rx = must('prescriptions', { id: uid(), customerId, storeId, ...prescriptionFrom(d), history: [], createdAt: Date.now(), updatedAt: Date.now() });
+    s.prescriptions.put(rx);
+    return rx;
+  });
+}
+
+/** Correction d'une ordonnance : la version précédente est gardée dans son historique. */
+export async function updatePrescription(id, d) {
+  return tx(['meta', 'prescriptions'], 'readwrite', async (s) => {
+    await guardRx(s);
+    const cur = await req(s.prescriptions.get(id));
+    if (!cur) throw new UserError('Cette ordonnance n’existe plus.');
+    const { history = [], ...prev } = cur;
+    const next = { ...cur, ...prescriptionFrom(d), history: [...history, { ...prev, savedAt: Date.now() }].slice(-50), updatedAt: Date.now() };
+    s.prescriptions.put(must('prescriptions', next));
+  });
+}
+
+// ---------------------------------------------------------------- ventes et commandes
+export async function listOrders() {
+  return tx(['orders', 'payments', 'customers'], 'readonly', async (s) => {
+    const [orders, payments, customers] = await Promise.all([getAll(s.orders), getAll(s.payments), getAll(s.customers)]);
+    const cmap = new Map(customers.map((c) => [c.id, c]));
+    const nums = displayNumbers(orders);
+    return orders
+      .map((o) => ({ ...o, number: nums.get(o.id), balance: orderBalance(o, payments), customer: o.customerId ? cmap.get(o.customerId) || null : null }))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+  });
+}
+
+export async function getOrder(id) {
+  return tx(['orders', 'payments', 'customers', 'products', 'movements', 'brands'], 'readonly', async (s) => {
+    const stored = await req(s.orders.get(id));
+    if (!stored) return null;
+    const order = { ...stored, number: displayNumbers(await getAll(s.orders)).get(id) };
+    const payments = (await getAll(s.payments, 'order', id)).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
+    const customer = order.customerId ? await req(s.customers.get(order.customerId)) : null;
+    const products = new Map();
+    for (const l of order.lines) if (l.productId) products.set(l.productId, await req(s.products.get(l.productId)));
+    const moves = await getAll(s.movements, 'order', id);
+    const brands = new Map((await getAll(s.brands)).map((b) => [b.id, b]));
+    return { order, payments, customer, products, moves, brands, balance: orderBalance(order, payments) };
+  });
+}
+
+function linesFrom(lines) {
+  if (!Array.isArray(lines) || !lines.length) throw new UserError('Ajoutez au moins une ligne.');
+  return lines.map((l) => {
+    if (!Number.isSafeInteger(l.qty) || l.qty <= 0 || l.qty > 9999) throw new UserError('Quantité incorrecte sur une ligne.');
+    if (!isMoney(l.unitPrice) || l.unitPrice < 0) throw new UserError('Prix incorrect sur une ligne.');
+    const label = text(l.label, 200, 'Désignation');
+    if (!l.productId && !label) throw new UserError('Chaque ligne doit avoir un produit ou une désignation.');
+    return { id: l.id || uid(), productId: l.productId || null, label: label || null, qty: l.qty, unitPrice: l.unitPrice, fromStock: !!l.productId && l.fromStock !== false };
+  });
+}
+
+function paymentFrom(p, orderId) {
+  if (!p || !p.amount) return null;
+  if (!isMoney(p.amount) || p.amount <= 0) throw new UserError('Montant payé incorrect.');
+  if (!PAY_METHODS.includes(p.method)) throw new UserError('Choisissez le mode de paiement.');
+  return { id: uid(), orderId, amount: p.amount, method: p.method, date: isoDate(p.date) || todayIso(), createdAt: Date.now() };
+}
+
+/**
+ * Enregistre une vente directe ou une commande personnalisée.
+ * - L'identifiant est donné par l'écran : enregistrer deux fois (double clic) écrit la même commande.
+ * - Les lignes « du stock » sortent du stock tout de suite, avec un identifiant fixe par ligne.
+ * - Vente directe : refusée si le stock ne suffit pas. Elle est « Livrée » immédiatement.
+ */
+export async function saveNewOrder(d) {
+  if (!d.id) throw new Error('order id required');
+  return tx(['orders', 'payments', 'customers', 'products', 'movements', 'meta'], 'readwrite', async (s) => {
+    const existing = await req(s.orders.get(d.id));
+    if (existing) return { ...existing, number: displayNumbers(await getAll(s.orders)).get(existing.id) }; // déjà enregistrée (double clic)
+    if (d.customerId && !(await req(s.customers.get(d.customerId)))) throw new UserError('Ce client n’existe plus.');
+    const kind = d.kind === 'custom' ? 'custom' : 'direct';
+    const lines = linesFrom(d.lines);
+    if (kind === 'direct' && lines.some((l) => !l.productId)) throw new UserError('Une vente directe ne contient que des produits du stock.');
+    for (const l of lines) if (l.productId && !(await req(s.products.get(l.productId)))) throw new UserError('Un produit de la vente n’existe plus.');
+    const levels = stockLevels(await getAll(s.movements));
+    const missing = checkDirectSale(lines.filter((l) => l.fromStock), levels);
+    if (missing.length) {
+      const p = await req(s.products.get(missing[0].productId));
+      throw new UserError(`Stock insuffisant pour ${p?.ref || p?.name || 'un produit'} : ${missing[0].have} disponible(s), ${missing[0].need} demandé(s). Vous pouvez faire une commande personnalisée de ce produit.`);
+    }
+    const year = Number((d.date || todayIso()).slice(0, 4));
+    const numbers = (await getAll(s.orders)).map((o) => o.number);
+    const now = Date.now();
+    const order = must('orders', {
+      id: d.id, number: nextOrderNumber(numbers, year), kind, status: kind === 'direct' ? 'delivered' : 'pending',
+      customerId: d.customerId || null, date: isoDate(d.date) || todayIso(), expectedDate: kind === 'custom' ? isoDate(d.expectedDate) : null,
+      prescriptionId: kind === 'custom' ? d.prescriptionId || null : null, lens: kind === 'custom' ? (text(d.lens, 1000, 'Verres') || null) : null,
+      note: text(d.note, 1000, 'Remarque') || null, lines, createdAt: now, updatedAt: now,
+    });
+    s.orders.put(order);
+    for (const l of lines) if (l.fromStock) s.movements.put(must('movements', { id: saleMoveId(order.id, l.id), productId: l.productId, qty: -l.qty, reason: 'sale', orderId: order.id, date: order.date, createdAt: now }));
+    const pay = paymentFrom(d.payment, order.id);
+    if (pay) {
+      if (pay.amount > orderTotal(order)) throw new UserError('Le montant payé dépasse le total.');
+      s.payments.put(must('payments', pay));
+    }
+    return order;
+  });
+}
+
+/**
+ * Change le statut d'une commande personnalisée.
+ * - « Livrée » : les lignes à commander (pas sorties du stock à la création) sortent du stock maintenant.
+ * - « Annulée » : tout ce qui était sorti du stock y revient. Une commande annulée ne peut plus changer.
+ */
+export async function setOrderStatus(id, status) {
+  if (!ORDER_STATUSES.includes(status)) throw new UserError('Statut incorrect.');
+  return tx(['orders', 'movements'], 'readwrite', async (s) => {
+    const o = await req(s.orders.get(id));
+    if (!o) throw new UserError('Cette commande n’existe plus.');
+    if (o.status === 'cancelled') throw new UserError('Cette commande est annulée : elle ne peut plus être modifiée.');
+    if (o.status === status) return;
+    if (o.kind === 'direct' && status !== 'cancelled') throw new UserError('Une vente directe est déjà livrée.');
+    const now = Date.now();
+    const moves = await getAll(s.movements, 'order', id);
+    const has = new Set(moves.map((m) => m.id));
+    if (status === 'delivered') {
+      const levels = stockLevels(await getAll(s.movements));
+      const toTake = o.lines.filter((l) => l.productId && !has.has(saleMoveId(id, l.id)));
+      const missing = checkDirectSale(toTake, levels);
+      if (missing.length) throw new UserError(`Stock insuffisant pour livrer : ${missing[0].have} disponible(s), ${missing[0].need} nécessaire(s). Enregistrez d’abord l’entrée de stock (livraison du fournisseur).`);
+      for (const l of toTake) s.movements.put(must('movements', { id: saleMoveId(id, l.id), productId: l.productId, qty: -l.qty, reason: 'sale', orderId: id, date: todayIso(), createdAt: now }));
+    }
+    if (status === 'cancelled') {
+      for (const m of moves) {
+        if (m.reason !== 'sale') continue;
+        const lineId = m.id.split(':').pop();
+        if (!has.has(cancelMoveId(id, lineId))) s.movements.put(must('movements', { id: cancelMoveId(id, lineId), productId: m.productId, qty: -m.qty, reason: 'cancel', orderId: id, date: todayIso(), createdAt: now }));
+      }
+    }
+    s.orders.put(must('orders', { ...o, status, updatedAt: now, ...(status === 'delivered' ? { deliveredAt: now } : {}) }));
+  });
+}
+
+export async function updateOrderInfo(id, d) {
+  return tx(['orders'], 'readwrite', async (s) => {
+    const o = await req(s.orders.get(id));
+    if (!o) throw new UserError('Cette commande n’existe plus.');
+    if (o.status === 'cancelled') throw new UserError('Cette commande est annulée.');
+    s.orders.put(must('orders', { ...o, expectedDate: isoDate(d.expectedDate), lens: text(d.lens, 1000, 'Verres') || null, note: text(d.note, 1000, 'Remarque') || null, prescriptionId: d.prescriptionId ?? o.prescriptionId ?? null, updatedAt: Date.now() }));
+  });
+}
+
+/** Paiement (acompte ou versement). Ne peut pas dépasser le reste à payer. */
+export async function addPayment(orderId, p) {
+  return tx(['orders', 'payments'], 'readwrite', async (s) => {
+    const o = await req(s.orders.get(orderId));
+    if (!o) throw new UserError('Cette commande n’existe plus.');
+    if (o.status === 'cancelled') throw new UserError('Cette commande est annulée.');
+    const pay = paymentFrom(p, orderId);
+    if (!pay) throw new UserError('Indiquez le montant.');
+    const { due } = orderBalance(o, await getAll(s.payments, 'order', orderId));
+    if (pay.amount > due) throw new UserError(`Le montant dépasse le reste à payer.`);
+    s.payments.put(must('payments', pay));
+    return pay;
+  });
+}
+
+/** Un paiement saisi par erreur est annulé (il reste visible, barré), jamais supprimé. */
+export async function cancelPayment(id) {
+  return tx(['payments'], 'readwrite', async (s) => {
+    const p = await req(s.payments.get(id));
+    if (!p) throw new UserError('Ce paiement n’existe plus.');
+    if (!p.cancelledAt) s.payments.put({ ...p, cancelledAt: Date.now() });
+  });
+}
+
+export { MOVE_REASONS };

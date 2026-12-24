@@ -6,6 +6,7 @@ import { backupSection } from './views-data.js';
 import { APP_VERSION } from './version.js';
 import { cloudEnabled } from './cloud.js';
 import { getAccount } from './sync.js';
+import { isPrescriptionDevice, setPrescriptionDevice } from './shop.js';
 import { h, fill, fmt, safe, toast, confirmDialog, promptDialog, state, go } from './ui.js';
 
 async function refreshSettings() { state.settings = await store.getSettings(); }
@@ -118,6 +119,7 @@ export async function settingsView() {
     link('#/settings/brands', 'Marques', `${nb} active(s)`),
     link('#/settings/locations', 'Emplacements', `${nl} actif(s)`),
     link('#/settings/classes', 'Classifications', `${state.settings.targets.join(', ')} · ${state.settings.types.join(', ')}`),
+    await rxDeviceSection(),
     await backupSection(),
     h('div', { class: 'card notice' },
       h('h3', {}, 'Confidentialité et sécurité'),
@@ -127,6 +129,34 @@ export async function settingsView() {
       h('p', {}, h('b', {}, 'Important : '), 'l’application ne demande pas de mot de passe à l’ouverture. Toute personne qui a accès au téléphone déverrouillé peut voir et modifier l’inventaire. Le stockage local du navigateur n’est pas chiffré par l’application : protégez le téléphone avec un verrouillage d’écran.'),
       h('p', {}, 'Effacer les données du navigateur ou désinstaller l’application supprime l’inventaire. Faites des sauvegardes régulières.')),
     h('p', { class: 'muted small center' }, `Version ${APP_VERSION}`));
+}
+
+// ---------------------------------------------------------------- menu « Plus »
+export async function moreView() {
+  const link = (href, title, sub, id) => h('a', { class: 'card link-row', href, id }, h('b', {}, title), h('span', { class: 'muted' }, sub), h('span', { class: 'chev' }, '›'));
+  return h('section', {}, h('h1', {}, 'Plus'),
+    link('#/count', 'Comptage', 'Compter les emplacements de l’inventaire en cours', 'more-count'),
+    link('#/calc', 'Calculatrice', 'Totaux par marque, cible et type', 'more-calc'),
+    link('#/history', 'Historique des inventaires', 'Rapports et exports', 'more-history'),
+    link('#/settings', 'Paramètres', 'Magasin, marques, emplacements, sauvegardes, compte', 'more-settings'));
+}
+
+// ---------------------------------------------------------------- ordinateur des ordonnances
+async function rxDeviceSection() {
+  const on = await isPrescriptionDevice();
+  return h('div', { class: 'card', id: 'rx-device' },
+    h('h3', {}, 'Ordonnances'),
+    h('p', { class: 'small' }, on
+      ? 'Cet appareil est l’ordinateur des ordonnances : elles sont saisies et gardées ICI uniquement (jamais envoyées en ligne). Pensez aux sauvegardes régulières de cet ordinateur.'
+      : 'Les ordonnances ne sont pas envoyées en ligne : elles restent sur un seul ordinateur du magasin. Activez cette option uniquement sur cet ordinateur.'),
+    h('button', {
+      class: 'btn', id: 'rx-device-toggle', onclick: safe(async () => {
+        if (on && !(await confirmDialog({ title: 'Désactiver ?', message: 'Les ordonnances déjà enregistrées restent sur cet appareil, mais ne seront plus affichées ici.', okText: 'Désactiver' }))) return;
+        await setPrescriptionDevice(!on);
+        toast(on ? 'Ordonnances désactivées sur cet appareil' : 'Cet appareil est maintenant l’ordinateur des ordonnances');
+        go('#/settings');
+      }),
+    }, on ? 'Ne plus utiliser cet appareil pour les ordonnances' : 'Utiliser cet appareil pour les ordonnances'));
 }
 
 // ---------------------------------------------------------------- marques

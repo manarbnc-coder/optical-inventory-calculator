@@ -34,7 +34,7 @@ async function closeInventory(ses) {
 export async function homeView() {
   const ses = await store.getOpenSession();
   const shop = state.settings.shopName;
-  const header = h('div', {}, h('h1', {}, shop || 'Inventaire Optique'), h('p', { class: 'muted' }, 'Calculatrice d’inventaire'));
+  const header = h('div', {}, h('h1', {}, shop || 'OptiStock'), h('p', { class: 'muted' }, 'Inventaire'));
   if (!ses) {
     const past = (await store.listSessions())[0];
     return h('section', {}, header, await backupReminder(),

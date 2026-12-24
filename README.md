@@ -1,4 +1,4 @@
-# Inventaire Optique — offline inventory calculator
+# OptiStock — optical shop management (inventory, stock, customers, sales)
 
 A small Progressive Web App (PWA) for counting the glasses in an optical shop, location by location.
 The interface is in French. It runs entirely on the phone. There is no server, account, cloud or tracking.
@@ -128,7 +128,12 @@ node tools/configure-cloud.mjs https://<project>.supabase.co <public anon/publis
 
 Extra tests: `tests/sql/run.sh <psql connection options>` (security rules on a local PostgreSQL) and `tests/e2e-accounts.mjs` (run against a copy configured with `https://demo-project.supabase.co sb_publishable_TESTKEY`, see the top of that file).
 
-### Shop management upgrade (v1.4, in progress)
+### OptiStock — shop management (v1.4)
+
+Stock, customers, prescriptions (one shop computer only), direct sales, custom orders and payments in instalments. Dashboard and reports: Phase 4.
+Tests: `tests/e2e-shop.mjs` and `tests/e2e-shop-sync.mjs` (same setup as `tests/e2e-accounts.mjs`).
+
+#### Upgrade notes
 
 Before the new version goes live, run `supabase/migrations/2026-12-24-gestion-magasin.sql` once in the Supabase SQL Editor (safe to run again).
 Tests: `tests/sql/run-migration.sh <psql options>` and `tests/e2e-upgrade.mjs` (same test setup as `tests/e2e-accounts.mjs`).

@@ -94,7 +94,7 @@ export class PdfDoc {
     }
     objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;
     objs[pagesObj - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
-    const info = add(`<< /Title (${escPdf(toWinAnsi(this.title))}) /Producer (Inventaire Optique) >>`);
+    const info = add(`<< /Title (${escPdf(toWinAnsi(this.title))}) /Producer (OptiStock) >>`);
     let out = '%PDF-1.4\n%\xe2\xe3\xcf\xd3\n';
     const offsets = [];
     objs.forEach((o, i) => { offsets.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });

@@ -8,6 +8,10 @@ import { accountView, forgotView, resetView, renderSyncBar, setRecoverySession }
 import * as sync from './sync.js';
 import { onRecordedWrite } from './db.js';
 import { readAuthHash, cloudEnabled } from './cloud.js';
+import { stockView, productView, productFormView, stockInView, stockOutView, splitView } from './views-stock.js';
+import { customersView, customerView, customerFormView, prescriptionFormView } from './views-customers.js';
+import { salesView, newOrderView, orderView } from './views-sales.js';
+import { moreView } from './views-settings.js';
 
 const routes = [
   [/^\/$/, homeView, 'home'],
@@ -25,19 +29,39 @@ const routes = [
   [/^\/account$/, accountView, 'settings'],
   [/^\/account\/forgot$/, forgotView, 'settings'],
   [/^\/account\/reset$/, resetView, 'settings'],
+  [/^\/more$/, moreView, 'more'],
+  [/^\/stock$/, stockView, 'stock'],
+  [/^\/stock\/new$/, () => productFormView(null), 'stock'],
+  [/^\/stock\/edit\/([^/]+)$/, productFormView, 'stock'],
+  [/^\/stock\/p\/([^/]+)$/, productView, 'stock'],
+  [/^\/stock\/in$/, (q) => stockInView(q), 'stock'],
+  [/^\/stock\/out\/([^/]+)$/, stockOutView, 'stock'],
+  [/^\/stock\/split\/([^/]+)$/, splitView, 'stock'],
+  [/^\/clients$/, customersView, 'clients'],
+  [/^\/clients\/new$/, () => customerFormView(null), 'clients'],
+  [/^\/clients\/edit\/([\w-]+)$/, customerFormView, 'clients'],
+  [/^\/clients\/([\w-]+)\/rx\/new$/, (c) => prescriptionFormView(c, null), 'clients'],
+  [/^\/clients\/([\w-]+)\/rx\/([\w-]+)$/, prescriptionFormView, 'clients'],
+  [/^\/clients\/([\w-]+)$/, customerView, 'clients'],
+  [/^\/sales$/, salesView, 'sales'],
+  [/^\/sales\/new\/(direct|custom)$/, (k, q) => newOrderView(k, q), 'sales'],
+  [/^\/sales\/([\w-]+)$/, orderView, 'sales'],
 ];
+const MORE_TABS = new Set(['count', 'calc', 'history', 'settings']);
 
 const view = document.getElementById('view');
 let renderId = 0;
 
 async function render() {
   const id = ++renderId;
-  let path = location.hash.replace(/^#/, '') || '/';
+  let [path, qs] = (location.hash.replace(/^#/, '') || '/').split('?');
+  try { path = decodeURIComponent(path || '/'); } catch { path = '/'; }
+  const query = Object.fromEntries(new URLSearchParams(qs || ''));
   if (!state.settings.setupDone && path !== '/setup' && !path.startsWith('/settings') && !path.startsWith('/account')) path = '/setup';
   const match = routes.find(([re]) => re.test(path)) || routes[0];
   const params = path.match(match[0])?.slice(1) || [];
   try {
-    const el = await match[1](...params);
+    const el = await match[1](...params, query);
     if (id !== renderId) return; // une navigation plus récente a eu lieu
     fill(view, el);
     window.scrollTo(0, 0);
@@ -46,7 +70,7 @@ async function render() {
     fill(view, h('section', {}, h('h1', {}, 'Impossible d’afficher cet écran'), h('p', {}, String(e?.message || e)),
       h('a', { class: 'btn', href: '#/' }, 'Accueil')));
   }
-  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === match[2]));
+  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (MORE_TABS.has(match[2]) ? 'more' : match[2])));
 }
 
 window.addEventListener('unhandledrejection', (e) => showError(e.reason));

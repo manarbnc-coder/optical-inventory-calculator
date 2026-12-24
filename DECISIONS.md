@@ -90,6 +90,22 @@ Your answers: prices in dinar with 1 decimal; name OptiStock; stock products = i
 | 50 | **Backup format 2** includes the shop data and checks its consistency (payment → order, movement → product, prescription → customer). Version 1 files (all your current backups) are still accepted. | Old backups stay usable. |
 | 51 | A restore now asks for REMPLACER whenever the device has ANY data (inventory, customers, products, orders or prescriptions). | Before, only inventory data triggered it. |
 
+## OptiStock — Phase 3: screens (branch `phase3-screens`, v1.4.0)
+
+| # | Decision | Why |
+|---|---|---|
+| 52 | **Menu: Inventaire, Ventes, Clients, Stock, Plus** (Plus = counting, calculator, inventory history, settings). Bottom bar on phones, left menu on computers (1100 px and wider). The inventory screens themselves are unchanged. | Five buttons fit on a phone; daily work comes first. |
+| 53 | **Starting stock is a button in Stock**, offered once, with a preview (pieces and products) before anything is written. Only finished locations count. Another device can't create it a second time. | Your answer 4, with a check before saving. |
+| 54 | **Products are never deleted, only archived** (hidden, history kept, can be reactivated). The same for customers. | History and reports stay complete. |
+| 55 | **Direct sale: only products in stock are offered; the sale is refused if stock is short** (checked again at save time, not just on screen). A product at 0 shows "Commander ce produit pour un client". | Your answer 6. |
+| 56 | **Custom order lines:** "taken from stock now" or "to order" (leaves stock on delivery). Free lines (lenses, labour) have no stock. Delivery is refused if the stock isn't there yet. | No stock exit before the product arrives; never negative by mistake. |
+| 57 | **Cancelling a sale or order puts the stock back, once.** The cancelled sale stays in the history; any money paid shows as "à rembourser". A cancelled order can't be changed. | Your rule: no data loss, no double movement. |
+| 58 | **A payment can't exceed the remaining balance.** A mistaken payment is cancelled (shown crossed out), never deleted. | Accurate balances and history. |
+| 59 | **Order numbers: 2026-0001, restarting each year.** If two phones offline both use the same number, the later one shows as 2026-0001-B on every device. | Your answer 7 (default proposed). |
+| 60 | **Prescriptions: one device is the "ordinateur des ordonnances"** (switch in Settings). Only there can they be entered and viewed; elsewhere the customer page says where they are. Values are checked (SPH/CYL/ADD in 0,25 steps, AXE 0–180, AXE required when CYL is not 0). The app records the values only and calculates nothing. | Your answer 5; prevents typing errors. |
+| 61 | **Customers with the same phone number** (comparing the last 8 digits, so "+216 98 123 456" = "98123456"): the app asks before creating a duplicate. | Avoids two records for one person. |
+| 62 | **Texts are in one place per language** (`js/i18n.js`, French by default) for the new screens' lists (categories, statuses, payment methods, movements). | Ready for another language later. |
+
 ## Verified by tests
 
 Calculations:
@@ -102,6 +118,8 @@ Browser tests: 29, covering all 14 scenarios from your brief:
 - entries, empty location, reopening, the same brand in several locations, filters and exclusions;
 - restart, offline mode, Excel and PDF content (read back with independent readers), backup and restore including the encrypted case and a wrong password;
 - invalid quantities and duplicate brands, a simulated full storage, and corrupted or modified backup files.
+
+Phase 3 (screens): browser test of a full shop day (`tests/e2e-shop.mjs`, 24 steps: starting stock, references, deliveries, losses, customers, prescriptions, sales, instalments, cancellations, custom order to delivery, backup, inventory unchanged, phone and computer layout) and two-device test (`tests/e2e-shop-sync.mjs`, 8 steps: offline sales on both phones, duplicate numbers, payments, cancellation, prescription never sent, starting stock once).
 
 Phase 2 (shop data): 11 more unit tests (money, stock, starting stock, splits, sales, balances, order numbers, backups v1/v2); migration test on PostgreSQL (`tests/sql/run-migration.sh`); browser upgrade test from a real v1.3 state (`tests/e2e-upgrade.mjs`, 11 steps).
 

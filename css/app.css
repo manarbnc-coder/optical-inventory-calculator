@@ -153,3 +153,38 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .syncbar.pending, .syncbar.syncing, .syncbar.offline { background: #fff6e0; border-color: #f0dca6; }
 .syncbar.error, .syncbar.relogin { background: #fde8e8; border-color: #f3b9b9; }
 .card.warn { border-left: 4px solid #d97706; }
+
+/* Gestion du magasin */
+.stock-n { min-width: 2.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.stock-n.zero { color: var(--danger); }
+.filters { margin: 8px 0; }
+.filters select { flex: 1 1 140px; }
+.card.line { border-left: 4px solid var(--primary); }
+.badge.order-pending { background: var(--pend-bg); color: var(--pend); }
+.badge.order-preparing { background: var(--warn-bg); color: var(--warn); }
+.badge.order-ready { background: var(--primary-2); color: var(--primary); }
+.badge.order-delivered { background: var(--ok-bg); color: var(--ok); }
+.badge.order-cancelled { background: var(--danger-bg); color: var(--danger); }
+tr.cancelled td { text-decoration: line-through; color: var(--muted); }
+.rx { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.rx-table td, .rx-table th { text-align: center; }
+.rx-table input { width: 100%; min-width: 64px; text-align: center; }
+.rx-table th:first-child { text-align: left; }
+.pay-form { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 6px; }
+.split-row { margin-bottom: 8px; }
+.split-row .split-qty { flex: 0 0 80px; }
+
+/* Ordinateur : menu à gauche */
+@media (min-width: 1100px) {
+  .tabs { top: 0; bottom: 0; right: auto; width: 200px; height: auto; flex-direction: column; justify-content: flex-start;
+    padding: 16px 0; border-top: 0; border-right: 1px solid var(--line); }
+  .tabs a { flex: none; flex-direction: row; justify-content: flex-start; gap: 12px; padding: 14px 20px; font-size: .95rem; }
+  .tabs a.active { background: var(--primary-2); }
+  body { padding-left: 200px; }
+  .view { padding-top: 16px; padding-bottom: 60px; }
+  .toast { bottom: 40px; }
+  .finish-bar { bottom: 8px; }
+}
+input[type=checkbox] { width: 20px; height: 20px; min-height: 0; flex: none; margin: 0; padding: 0; }
+label:has(> input[type=checkbox]) { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.table .num { white-space: nowrap; }
