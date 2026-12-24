@@ -1,12 +1,14 @@
 // Sauvegarde / restauration : format, validation stricte, chiffrement facultatif.
 // Fonctions pures (sans IndexedDB) pour pouvoir être testées.
+import { checkShopRecord } from './shop-rules.js';
 
 export const BACKUP_FORMAT = 'optical-inventory-backup';
 export const ENCRYPTED_FORMAT = 'optical-inventory-backup-encrypted';
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2; // 2 = inventaire + magasin (v1.4) ; les fichiers version 1 restent acceptés
 export const PBKDF2_ITERATIONS = 600000;
 export const MAX_BACKUP_BYTES = 50_000_000;
 const STORES = ['brands', 'locations', 'sessions', 'progress', 'entries'];
+const SHOP = ['products', 'movements', 'customers', 'orders', 'payments', 'prescriptions'];
 
 export class BackupError extends Error {
   constructor(msg) { super(msg); this.name = 'BackupError'; }
@@ -33,6 +35,8 @@ async function sha256Hex(text) {
 
 /** data: { settings, brands, locations, sessions, progress, entries } */
 export async function makeBackup(data, now = Date.now()) {
+  data = { ...data };
+  for (const k of SHOP) if (!Array.isArray(data[k])) data[k] = [];
   const payload = JSON.stringify(data);
   return JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, createdAt: new Date(now).toISOString(), sha256: await sha256Hex(payload), data });
 }
@@ -90,7 +94,7 @@ const isTime = (v) => v == null || (typeof v === 'number' && Number.isFinite(v))
 
 /** Vérifie intégrité (empreinte SHA-256) et cohérence de toutes les données. Retourne un résumé. */
 export async function validateBackup(backup) {
-  if (backup.version !== BACKUP_VERSION) throw new BackupError(`Version de sauvegarde non prise en charge (${backup.version}).`);
+  if (backup.version !== 1 && backup.version !== BACKUP_VERSION) throw new BackupError(`Version de sauvegarde non prise en charge (${backup.version}).`);
   const d = backup.data;
   const fail = (msg) => { throw new BackupError(`Sauvegarde invalide : ${msg}.`); };
   if (!d || typeof d !== 'object') fail('données absentes');
@@ -136,5 +140,28 @@ export async function validateBackup(backup) {
     if (!sesById.get(e.sessionId).locationIds.includes(e.locationId)) fail('ligne hors des emplacements de son inventaire');
   }
   const qty = d.entries.reduce((a, e) => a + e.qty, 0);
-  return { createdAt: backup.createdAt, sessions: d.sessions.length, entries: d.entries.length, brands: d.brands.length, locations: d.locations.length, qty, openSession: open === 1 };
+
+  // Gestion du magasin (version 2). Une sauvegarde version 1 n'en contient pas : listes vides.
+  if (backup.version === 1) { for (const k of SHOP) if (d[k] !== undefined) fail(`« ${k} » inattendu dans une sauvegarde version 1`); }
+  else for (const k of SHOP) if (!Array.isArray(d[k])) fail(`liste « ${k} » absente`);
+  const shop = Object.fromEntries(SHOP.map((k) => [k, d[k] || []]));
+  const labels = { products: 'produit', movements: 'mouvement de stock', customers: 'client', orders: 'commande', payments: 'paiement', prescriptions: 'ordonnance' };
+  for (const k of SHOP) {
+    ids(shop[k], k);
+    for (const r of shop[k]) if (!checkShopRecord(k, r)) fail(`${labels[k]} incorrect`);
+  }
+  const productIds = new Set(shop.products.map((p) => p.id));
+  const customerIds = new Set(shop.customers.map((c) => c.id));
+  const orderIds = new Set(shop.orders.map((o) => o.id));
+  for (const m of shop.movements) if (!productIds.has(m.productId)) fail('mouvement de stock sans produit');
+  for (const p of shop.payments) if (!orderIds.has(p.orderId)) fail('paiement sans commande');
+  for (const o of shop.orders) if (o.customerId && !customerIds.has(o.customerId)) fail('commande liée à un client absent');
+  for (const r of shop.prescriptions) if (!customerIds.has(r.customerId)) fail('ordonnance liée à un client absent');
+  for (const p of shop.products) if (p.brandId && !brandIds.has(p.brandId)) fail('produit lié à une marque absente');
+
+  return {
+    createdAt: backup.createdAt, version: backup.version, sessions: d.sessions.length, entries: d.entries.length, brands: d.brands.length,
+    locations: d.locations.length, qty, openSession: open === 1,
+    products: shop.products.length, customers: shop.customers.length, orders: shop.orders.length, payments: shop.payments.length, prescriptions: shop.prescriptions.length,
+  };
 }

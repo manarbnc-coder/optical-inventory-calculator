@@ -1,5 +1,7 @@
 // Règles pures de la synchronisation (testées sans navigateur).
-export const KINDS = ['settings', 'brands', 'locations', 'sessions', 'progress', 'entries'];
+import { checkShopRecord } from './shop-rules.js';
+
+export const KINDS = ['settings', 'brands', 'locations', 'sessions', 'progress', 'entries', 'products', 'movements', 'customers', 'orders', 'payments'];
 
 const isStr = (v, max = 500) => typeof v === 'string' && v.length > 0 && v.length < max;
 const isInt = (v, min = 0) => Number.isSafeInteger(v) && v >= min;
@@ -39,6 +41,8 @@ export function checkRecord(row) {
     case 'entries':
       return isStr(d.sessionId) && isStr(d.locationId) && isStr(d.brandId) && isStr(d.target) && isStr(d.type)
         && isInt(d.qty) && d.qty <= 999999 && isTime(d.createdAt);
+    case 'products': case 'movements': case 'customers': case 'orders': case 'payments':
+      return checkShopRecord(row.kind, d);
     default:
       return false;
   }

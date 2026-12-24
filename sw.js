@@ -5,7 +5,7 @@ const CACHE = `inventaire-optique-${CACHE_VERSION}`;
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/backup.js', './js/calc.js', './js/cloud.js', './js/config.js', './js/csv.js', './js/db.js', './js/layout.js', './js/pdf.js', './js/reports.js',
-  './js/store.js', './js/ui.js', './js/version.js', './js/views-count.js', './js/views-data.js', './js/views-main.js',
+  './js/shop-rules.js', './js/store.js', './js/ui.js', './js/version.js', './js/views-count.js', './js/views-data.js', './js/views-main.js',
   './js/sync.js', './js/sync-rules.js', './js/views-account.js', './js/views-settings.js', './js/xlsx.js', './js/zip.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
 ];

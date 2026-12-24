@@ -34,6 +34,8 @@ export function createMock({ origin }) {
   m.storeRows = (userId) => [...m.records.values()].filter((r) => r.store_id === userId);
   m.expireAll = () => { for (const t of m.tokens.values()) t.exp = 0; };
   m.revokeRefresh = () => m.refresh.clear();
+  m.addUser = (store, email, password) => { const id = randomUUID(); m.users.set(id, { id, email, password, confirmed: true, store: { ...store, key: storeKey(store.name, store.city) } }); return id; };
+  m.putRecord = (row) => m.records.set(`${row.store_id}|${row.kind}|${row.id}`, row);
 
   m.handle = async (route, device = '') => {
     const req = route.request();
@@ -100,6 +102,8 @@ export function createMock({ origin }) {
     if (p.startsWith('/rest/v1/') && !u) return reply(401, { code: 'PGRST301', message: 'JWT expired' });
     if (p === '/rest/v1/stores') return reply(200, [{ id: u.id, name: u.store.name, city: u.store.city }]);
     if (p === '/rest/v1/records' && req.method() === 'POST') {
+      const KINDS = m.oldServer ? ['settings', 'brands', 'locations', 'sessions', 'progress', 'entries'] : ['settings', 'brands', 'locations', 'sessions', 'progress', 'entries', 'products', 'movements', 'customers', 'orders', 'payments'];
+      if (Array.isArray(body) && body.some((r) => !KINDS.includes(r.kind))) return reply(400, { code: '23514', message: 'new row for relation "records" violates check constraint "records_kind_check"' });
       if (!Array.isArray(body) || body.some((r) => r.store_id !== u.id)) {
         return reply(403, { code: '42501', message: 'new row violates row-level security policy for table "records"' });
       }

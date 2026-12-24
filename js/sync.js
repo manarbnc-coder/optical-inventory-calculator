@@ -1,6 +1,10 @@
 // Synchronisation avec le compte du magasin : envoie les changements notés (outbox), puis reçoit
 // ceux des autres appareils. Le comptage fonctionne toujours sur les données de l'appareil.
-import { tx, req, setRecording, SYNCED_STORES, recordId } from './db.js';
+import { tx, req, setRecording, SYNCED_STORES, SHOP_STORES, recordId } from './db.js';
+
+// Version du format synchronisé. Quand elle augmente, l'appareil redemande TOUTES les données du magasin une fois :
+// une ancienne version de l'application avait ignoré les types qu'elle ne connaissait pas.
+const SYNC_SCHEMA = 2;
 import * as cloud from './cloud.js';
 import { checkRecord, localKey, sinceFrom, laterOf } from './sync-rules.js';
 
@@ -30,6 +34,13 @@ export async function load() {
   const row = await tx('meta', 'readonly', (s) => req(s.meta.get('account')));
   account = row?.value || null;
   setRecording(!!account && cloud.cloudEnabled());
+  await tx('meta', 'readwrite', async (s) => {
+    const v = (await req(s.meta.get('syncSchema')))?.value || 1;
+    if (v < SYNC_SCHEMA) {
+      s.meta.delete('syncCursor');
+      s.meta.put({ key: 'syncSchema', value: SYNC_SCHEMA });
+    }
+  }, { record: false });
   if (account) {
     status.lastSync = (await tx('meta', 'readonly', (s) => req(s.meta.get('lastSync'))))?.value || null;
     await refreshPending();
@@ -85,14 +96,31 @@ async function pushAll() {
       return { marks, rows };
     });
     if (!batch.marks.length) return;
-    await authed((t) => cloud.pushRecords(t, batch.rows));
-    // Retire de l'outbox ce qui a été envoyé, sauf ce qui a encore changé pendant l'envoi.
-    await tx('outbox', 'readwrite', async (s) => {
-      for (const m of batch.marks) {
-        const cur = await req(s.outbox.get(m.key));
-        if (cur && cur.seq === m.seq) s.outbox.delete(m.key);
+    // L'inventaire part toujours en premier et séparément : si le serveur n'a pas encore reçu la mise à jour
+    // pour les données du magasin, l'inventaire continue quand même à se synchroniser.
+    const isShop = (k) => SHOP_STORES.includes(k);
+    let serverOutdated = false;
+    for (const shop of [false, true]) {
+      const rows = batch.rows.filter((r) => isShop(r.kind) === shop);
+      const marks = batch.marks.filter((m) => isShop(m.kind) === shop);
+      if (!rows.length) continue;
+      try {
+        await authed((t) => cloud.pushRecords(t, rows));
+      } catch (e) {
+        if (shop && (e.code === '23514' || /records_kind_check/.test(e.message))) { serverOutdated = true; continue; }
+        throw e;
       }
-    }, { record: false });
+      // Retire de l'outbox ce qui a été envoyé, sauf ce qui a encore changé pendant l'envoi.
+      await tx('outbox', 'readwrite', async (s) => {
+        for (const m of marks) {
+          const cur = await req(s.outbox.get(m.key));
+          if (cur && cur.seq === m.seq) s.outbox.delete(m.key);
+        }
+      }, { record: false });
+    }
+    if (serverOutdated) {
+      throw new cloud.CloudError('Le serveur doit être mis à jour pour recevoir les clients, le stock et les ventes (script SQL à lancer dans Supabase). L’inventaire, lui, est bien synchronisé. Les autres changements sont gardés sur cet appareil.');
+    }
     if (batch.marks.length < PUSH_BATCH) return;
   }
 }
@@ -188,6 +216,7 @@ async function wipeLocal() {
     for (const n of DATA_STORES) s[n].clear();
     s.outbox.clear();
     for (const k of ['settings', 'syncCursor', 'lastSync', 'account', 'lastBackup']) s.meta.delete(k);
+    // Les ordonnances (prescriptions) ne sont PAS effacées : elles n'existent que sur cet appareil.
   }, { record: false });
 }
 

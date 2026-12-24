@@ -61,6 +61,13 @@ create table if not exists public.records (
   check (data is null or pg_column_size(data) < 20000)
 );
 create index if not exists records_store_updated on public.records (store_id, updated_at);
+-- Types de données autorisés (v1.4 : gestion du magasin). Remplacer la règle n'efface et ne modifie aucune ligne ;
+-- PostgreSQL vérifie que toutes les lignes existantes respectent la nouvelle règle.
+-- Les ordonnances (prescriptions) ne sont PAS autorisées ici : elles restent sur l'ordinateur du magasin.
+alter table public.records drop constraint if exists records_kind_check;
+alter table public.records add constraint records_kind_check check (kind in (
+  'settings', 'brands', 'locations', 'sessions', 'progress', 'entries',
+  'products', 'movements', 'customers', 'orders', 'payments'));
 alter table public.records enable row level security;
 drop policy if exists records_select_own on public.records;
 drop policy if exists records_insert_own on public.records;

@@ -106,7 +106,11 @@ async function restoreFromFile(file) {
   }
   const sum = await validateBackup(parsed.backup);
   const created = sum.createdAt ? new Date(sum.createdAt).toLocaleString('fr-FR') : 'date inconnue';
-  const describe = `Sauvegarde du ${created} : ${sum.sessions} inventaire(s), ${sum.entries} ligne(s), ${fmt(sum.qty)} lunettes au total, ${sum.brands} marque(s), ${sum.locations} emplacement(s).`;
+  const shopPart = sum.version >= 2
+    ? ` Magasin : ${sum.products} produit(s), ${sum.customers} client(s), ${sum.orders} commande(s), ${sum.payments} paiement(s), ${sum.prescriptions} ordonnance(s).`
+    : '';
+  const rxPart = sum.prescriptions ? '' : ' Les ordonnances déjà enregistrées sur cet ordinateur sont conservées (la sauvegarde n’en contient pas).';
+  const describe = `Sauvegarde du ${created} : ${sum.sessions} inventaire(s), ${sum.entries} ligne(s), ${fmt(sum.qty)} lunettes au total, ${sum.brands} marque(s), ${sum.locations} emplacement(s).${shopPart}${rxPart}`;
 
   if (await store.hasInventoryData()) {
     const ok = await typedConfirm({

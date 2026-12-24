@@ -70,6 +70,26 @@ These change the original brief: a store's data now also goes online. Your answe
 | 37b | **"Confirm email" is off** (your choice). A store can be created without checking its email. Turn it back on once an email-sending service (custom SMTP) is set up in Supabase; the app already handles confirmation. | Supabase's built-in email can't reach other shops. |
 | 38 | A new key does not disconnect phones that are already connected. A phone that loses its connection asks for the key again, without losing pending changes. | Supabase behaviour. Log out a lost phone by changing the key, then it has to log in again once its session expires. |
 
+## OptiStock — shop management, Phase 2: data preparation (branch `phase2-data`)
+
+Your answers: prices in dinar with 1 decimal; name OptiStock; stock products = inventory groups first, references added later; the latest closed inventory becomes the starting stock; prescriptions stay on one shop computer; no sale without stock (the product page helps to order it); order number format to be decided (default `2026-0001`).
+
+| # | Decision | Why |
+|---|---|---|
+| 39 | **Additions only.** The phone database goes from version 2 to 3 by ADDING storage for products, stock movements, customers, orders, payments and prescriptions. The inventory storage is not touched. Tested: 301 inventory lines plus settings stay byte-for-byte identical (SHA-256) after the upgrade. | Your priority: never lose or change inventory data. |
+| 40 | **Online database: one rule widened** (`supabase/migrations/2026-12-24-gestion-magasin.sql`). No row is changed; tested on PostgreSQL by comparing every existing row before and after. The server refuses `prescriptions`. | Safe migration. Prescriptions can never be sent, even by a bug. |
+| 41 | **One full re-download per phone after the update.** v1.3 skipped data types it didn't know; a v1.4 phone asks the server for everything once. | No customer, product or sale is missed. |
+| 42 | **Inventory changes are sent separately from shop data.** If a phone gets the new version before the SQL script has been run, the inventory still syncs, and the rest waits with a clear message. | Your inventory sync can never be blocked by the upgrade. |
+| 43 | **Money is stored in millimes (whole numbers)**, typed and shown with 1 decimal (125,5 DT). | Exact sums; no rounding errors such as 0,1 + 0,2 ≠ 0,3. |
+| 44 | **Stock = sum of movements** (starting stock, purchases, sales, returns, losses, adjustments, splits, cancellations). A quantity is never edited directly; corrections are new movements. | Two phones can never overwrite each other's stock changes, and the history is complete. |
+| 45 | **Starting stock from the latest closed inventory:** one product per brand + target + type, quantity from finished locations only. Its records have fixed identifiers, so doing it twice or on two phones never doubles the stock. Médical → medical frames, Solaire → sunglasses. | Your answer 4. |
+| 46 | **References later:** a group's stock is split into references; the total can't exceed the group's stock. | Your answer 3. |
+| 47 | **A sale's stock exit has a fixed identifier** (order + line). Double tap, two phones, or sending twice: still one exit. | Your requirement: no duplicate stock deduction. |
+| 48 | **Payments and balances:** the remaining balance is always calculated (total − payments not cancelled), never stored. Instalments are separate payments. A cancelled payment stays in the history. | Accurate balances, full history. |
+| 49 | **Prescriptions stay on the device** where they are entered: never sent, not erased by logout. Restoring a backup that contains none keeps this computer's prescriptions (the restore message says so). Backups made on that computer include them. | Your answer 5. ⚠ If that computer is lost without a backup, its prescriptions are lost. |
+| 50 | **Backup format 2** includes the shop data and checks its consistency (payment → order, movement → product, prescription → customer). Version 1 files (all your current backups) are still accepted. | Old backups stay usable. |
+| 51 | A restore now asks for REMPLACER whenever the device has ANY data (inventory, customers, products, orders or prescriptions). | Before, only inventory data triggered it. |
+
 ## Verified by tests
 
 Calculations:
@@ -82,6 +102,8 @@ Browser tests: 29, covering all 14 scenarios from your brief:
 - entries, empty location, reopening, the same brand in several locations, filters and exclusions;
 - restart, offline mode, Excel and PDF content (read back with independent readers), backup and restore including the encrypted case and a wrong password;
 - invalid quantities and duplicate brands, a simulated full storage, and corrupted or modified backup files.
+
+Phase 2 (shop data): 11 more unit tests (money, stock, starting stock, splits, sales, balances, order numbers, backups v1/v2); migration test on PostgreSQL (`tests/sql/run-migration.sh`); browser upgrade test from a real v1.3 state (`tests/e2e-upgrade.mjs`, 11 steps).
 
 Store accounts (v1.3.0): 5 sync unit tests; 6 security tests of `supabase/schema.sql` on a real PostgreSQL 16 (`tests/sql/run.sh`); 16 browser steps with several simulated phones and a simulated Supabase (`tests/e2e-accounts.mjs`): moving existing data, duplicate store, wrong key, offline counting, deletions, same-line conflict, another store's isolation, logout, lost key, expired connection, a phone with its own data, and email confirmation.
 

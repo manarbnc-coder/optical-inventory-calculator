@@ -1,10 +1,14 @@
 // Minimal IndexedDB wrapper. All writes go through tx(), which resolves only
 // when the transaction has been committed to disk, and rejects otherwise.
 const DB_NAME = 'optical-inventory';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 // Stores whose changes are synchronised with the store account (when one is connected).
-export const SYNCED_STORES = ['brands', 'locations', 'sessions', 'progress', 'entries'];
+export const INVENTORY_STORES = ['brands', 'locations', 'sessions', 'progress', 'entries'];
+export const SHOP_STORES = ['products', 'movements', 'customers', 'orders', 'payments'];
+export const SYNCED_STORES = [...INVENTORY_STORES, ...SHOP_STORES];
+// Gardé UNIQUEMENT sur cet appareil : jamais envoyé, jamais effacé par une déconnexion.
+export const LOCAL_ONLY_STORES = ['prescriptions'];
 let dbPromise = null;
 
 // Changes are noted for sending only while a store account is connected (see sync.js).
@@ -39,6 +43,21 @@ export function openDB() {
       if (e.oldVersion < 2) {
         // Changes waiting to be sent to the store account: one row per changed record.
         db.createObjectStore('outbox', { keyPath: 'key' });
+      }
+      if (e.oldVersion < 3) {
+        // Gestion du magasin (v1.4). Ajout seulement : les données d'inventaire ne sont pas touchées.
+        const pr = db.createObjectStore('products', { keyPath: 'id' });
+        pr.createIndex('brand', 'brandId');
+        const mv = db.createObjectStore('movements', { keyPath: 'id' });
+        mv.createIndex('product', 'productId');
+        mv.createIndex('order', 'orderId');
+        db.createObjectStore('customers', { keyPath: 'id' });
+        const od = db.createObjectStore('orders', { keyPath: 'id' });
+        od.createIndex('customer', 'customerId');
+        const pa = db.createObjectStore('payments', { keyPath: 'id' });
+        pa.createIndex('order', 'orderId');
+        const rx = db.createObjectStore('prescriptions', { keyPath: 'id' });
+        rx.createIndex('customer', 'customerId');
       }
     };
     r.onsuccess = () => {

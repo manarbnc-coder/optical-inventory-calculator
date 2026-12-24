@@ -1,6 +1,6 @@
 // Domain layer: every rule that protects inventory data lives here,
 // so the interface cannot bypass it.
-import { openDB, tx, req } from './db.js';
+import { openDB, tx, req, INVENTORY_STORES, SHOP_STORES, LOCAL_ONLY_STORES } from './db.js';
 import { planLayout } from './layout.js';
 
 export const DEFAULT_TARGETS = ['Homme', 'Femme', 'Enfant', 'Unisexe'];
@@ -430,31 +430,44 @@ export async function reopenLocation(sessionId, locationId) {
 }
 
 // ---------------------------------------------------------------- backup / restore
-const DATA_STORES = ['brands', 'locations', 'sessions', 'progress', 'entries'];
+const DATA_STORES = [...INVENTORY_STORES, ...SHOP_STORES];
 
 /** Snapshot of all data, read in ONE transaction so it is consistent. */
 export async function exportData() {
-  return tx(['meta', ...DATA_STORES], 'readonly', async (s) => {
+  return tx(['meta', ...DATA_STORES, ...LOCAL_ONLY_STORES], 'readonly', async (s) => {
     const out = { settings: (await req(s.meta.get('settings'))).value };
     for (const n of DATA_STORES) out[n] = await getAll(s[n]);
+    for (const n of LOCAL_ONLY_STORES) out[n] = await getAll(s[n]);
     return out;
   });
 }
 
-/** Replaces ALL data in one transaction: if anything fails, the current data is left untouched. */
+/**
+ * Replaces ALL data in one transaction: if anything fails, the current data is left untouched.
+ * Prescriptions exist only on one computer: they are replaced only if the backup contains some,
+ * so restoring a phone's backup never erases the prescriptions of this computer.
+ */
 export async function replaceAllData(data) {
-  return tx(['meta', ...DATA_STORES], 'readwrite', async (s) => {
+  return tx(['meta', ...DATA_STORES, ...LOCAL_ONLY_STORES], 'readwrite', async (s) => {
+    if (data.prescriptions?.length) {
+      for (const k of await req(s.prescriptions.getAllKeys())) s.prescriptions.delete(k);
+      for (const row of data.prescriptions) s.prescriptions.put(row);
+    }
     // Delete one by one (not clear()) so that each deletion is also sent to the store account.
     for (const n of DATA_STORES) for (const k of await req(s[n].getAllKeys())) s[n].delete(k);
     const st = data.settings;
     s.meta.put({ key: 'settings', value: { shopName: String(st.shopName || ''), targets: [...st.targets], types: [...st.types], setupDone: true } });
-    for (const n of DATA_STORES) for (const row of data[n]) s[n].put(row);
+    for (const n of DATA_STORES) for (const row of data[n] || []) s[n].put(row);
   });
 }
 
+/** True if this device holds inventory OR shop data (customers, products, orders...) that a restore would replace. */
 export async function hasInventoryData() {
-  return tx(['sessions', 'entries'], 'readonly', async (s) =>
-    (await req(s.sessions.count())) > 0 || (await req(s.entries.count())) > 0);
+  const names = ['sessions', 'entries', ...SHOP_STORES, ...LOCAL_ONLY_STORES];
+  return tx(names, 'readonly', async (s) => {
+    for (const n of names) if ((await req(s[n].count())) > 0) return true;
+    return false;
+  });
 }
 
 export async function getLastBackup() {

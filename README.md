@@ -128,6 +128,11 @@ node tools/configure-cloud.mjs https://<project>.supabase.co <public anon/publis
 
 Extra tests: `tests/sql/run.sh <psql connection options>` (security rules on a local PostgreSQL) and `tests/e2e-accounts.mjs` (run against a copy configured with `https://demo-project.supabase.co sb_publishable_TESTKEY`, see the top of that file).
 
+### Shop management upgrade (v1.4, in progress)
+
+Before the new version goes live, run `supabase/migrations/2026-12-24-gestion-magasin.sql` once in the Supabase SQL Editor (safe to run again).
+Tests: `tests/sql/run-migration.sh <psql options>` and `tests/e2e-upgrade.mjs` (same test setup as `tests/e2e-accounts.mjs`).
+
 ## 8. Privacy and security summary
 
 - Without a store account, all data stays on the device (IndexedDB). The Content-Security-Policy blocks every network connection except to the app's own address and, once configured, your Supabase project.
