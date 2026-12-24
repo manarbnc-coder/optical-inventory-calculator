@@ -471,3 +471,12 @@ export async function cancelPayment(id) {
 }
 
 export { MOVE_REASONS };
+
+// ---------------------------------------------------------------- données des rapports
+export async function loadReportData() {
+  return tx(['orders', 'payments', 'products', 'customers', 'brands', 'movements', 'meta'], 'readonly', async (s) => {
+    const [orders, payments, products, customers, brands, movements, settings] = await Promise.all([
+      getAll(s.orders), getAll(s.payments), getAll(s.products), getAll(s.customers), getAll(s.brands), getAll(s.movements), req(s.meta.get('settings'))]);
+    return { orders, payments, products, customers, brands: new Map(brands.map((b) => [b.id, b])), levels: stockLevels(movements), shopName: settings?.value?.shopName || '' };
+  });
+}

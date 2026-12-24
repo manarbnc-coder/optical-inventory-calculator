@@ -130,7 +130,7 @@ Extra tests: `tests/sql/run.sh <psql connection options>` (security rules on a l
 
 ### OptiStock — shop management (v1.4)
 
-Stock, customers, prescriptions (one shop computer only), direct sales, custom orders and payments in instalments. Dashboard and reports: Phase 4.
+Stock, customers, prescriptions (one shop computer only), direct sales, custom orders and payments in instalments. Dashboard (Accueil) and sales reports by day, month or year, with Excel and PDF export (v1.5).
 Tests: `tests/e2e-shop.mjs` and `tests/e2e-shop-sync.mjs` (same setup as `tests/e2e-accounts.mjs`).
 
 #### Upgrade notes

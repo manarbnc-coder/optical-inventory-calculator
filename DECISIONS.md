@@ -106,6 +106,18 @@ Your answers: prices in dinar with 1 decimal; name OptiStock; stock products = i
 | 61 | **Customers with the same phone number** (comparing the last 8 digits, so "+216 98 123 456" = "98123456"): the app asks before creating a duplicate. | Avoids two records for one person. |
 | 62 | **Texts are in one place per language** (`js/i18n.js`, French by default) for the new screens' lists (categories, statuses, payment methods, movements). | Ready for another language later. |
 
+## OptiStock — Phase 4: dashboard and reports (branch `phase4-reports`, v1.5.0)
+
+| # | Decision | Why |
+|---|---|---|
+| 63 | **Accueil (dashboard) is the first button and opens by default.** Inventaire moves into Plus (still one tap away). | Daily work first; counting is occasional. |
+| 64 | **A sale counts on its order date, a payment on its payment date.** So "Chiffre d’affaires" (sales) and "Encaissé" (money received) can differ, for example with a deposit now and the balance next month. | Standard and predictable; both figures are shown. |
+| 65 | **Cancelled sales are not counted** in sales or categories; they are listed separately. Money actually received for a cancelled sale stays in "Encaissé" and appears under "À rembourser" until refunded. Cancelled payments are never counted. | Reports match the till. |
+| 66 | **"Reste à payer" is always today's situation for ALL sales**, whatever period is chosen. | That's the money the shop is owed now. |
+| 67 | **Free lines (custom lenses, services) are reported under "Autres"** in the category report; best sellers list stock products only. | Every dinar appears in exactly one category, and the totals match. |
+| 68 | **Exports: Excel (6 sheets: summary, by day/month, categories, best sellers, balances, cancelled) and PDF**, created on the device. Amounts in dinars with 1 decimal. | Your requirement; nothing is sent anywhere. |
+| 69 | **No shortage alerts** on the dashboard (it shows only the number of pieces in stock). | You asked for none. |
+
 ## Verified by tests
 
 Calculations:
@@ -118,6 +130,8 @@ Browser tests: 29, covering all 14 scenarios from your brief:
 - entries, empty location, reopening, the same brand in several locations, filters and exclusions;
 - restart, offline mode, Excel and PDF content (read back with independent readers), backup and restore including the encrypted case and a wrong password;
 - invalid quantities and duplicate brands, a simulated full storage, and corrupted or modified backup files.
+
+Phase 4 (reports): 7 unit tests with figures checked by hand (`tests/shop-reports.test.mjs`: periods incl. leap year, sales vs received, cancellations, categories, balances, refunds, dashboard, valid Excel/PDF) plus 2 browser steps (dashboard figures, reports and both exports).
 
 Phase 3 (screens): browser test of a full shop day (`tests/e2e-shop.mjs`, 24 steps: starting stock, references, deliveries, losses, customers, prescriptions, sales, instalments, cancellations, custom order to delivery, backup, inventory unchanged, phone and computer layout) and two-device test (`tests/e2e-shop-sync.mjs`, 8 steps: offline sales on both phones, duplicate numbers, payments, cancellation, prescription never sent, starting stock once).
 

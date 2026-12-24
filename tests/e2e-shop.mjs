@@ -21,7 +21,7 @@ async function step(name, fn) {
     if (process.env.DEBUG) console.log('--', name, '\n   url:', page.url(), '\n   view:', (await page.locator('#view').textContent().catch(() => '')).slice(0, 400), '\n   banner:', await page.locator('#banner').textContent().catch(() => ''));
   }
 }
-const ctx = await browser.newContext({ viewport: { width: 400, height: 860 } });
+const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, acceptDownloads: true });
 ctx.setDefaultTimeout(8000);
 const page = await ctx.newPage();
 page.on('pageerror', (e) => errors.push(e.message));
@@ -79,9 +79,9 @@ await step('Préparation : inventaire clôturé (Ray-Ban Homme Médical 5 + Sola
   ids.invHash = await inventoryHash();
 });
 
-await step('Navigation : 5 boutons (Inventaire, Ventes, Clients, Stock, Plus) ; nom OptiStock', async () => {
+await step('Navigation : 5 boutons (Accueil, Ventes, Clients, Stock, Plus) ; nom OptiStock', async () => {
   const labels = await page.locator('#tabs a span').allTextContents();
-  assert.deepEqual(labels, ['Inventaire', 'Ventes', 'Clients', 'Stock', 'Plus']);
+  assert.deepEqual(labels, ['Accueil', 'Ventes', 'Clients', 'Stock', 'Plus']);
   assert.equal(await page.title(), 'OptiStock');
   await page.click('#tabs a[data-tab=more]');
   await page.waitForSelector('#more-calc');
@@ -401,6 +401,46 @@ await step('Sauvegarde : contient clients, stock, ventes, paiements et ordonnanc
 
 await step('Inventaire toujours identique à la fin', async () => {
   assert.equal(await inventoryHash(), ids.invHash);
+});
+
+await step('Tableau de bord : chiffres du jour, reste à payer, commande prête, accès aux rapports', async () => {
+  await page.goto(URL);
+  await page.reload();
+  await page.waitForSelector('#dash-today');
+  assert.equal(await page.locator('#tabs a.active').getAttribute('data-tab'), 'dashboard');
+  // aujourd'hui : vente 0001 (136,5) + commande 0003 (425,5) ; la 0002 est annulée
+  assert.equal(await text('#dash-today-count'), '2');
+  assert.match(await text('#dash-today-total'), /^562,0 DT$/);
+  // encaissé : 100 + 36,5 (+20 annulé, non compté) + 150 = 286,5 ; vente annulée 0002 sans paiement
+  assert.match(await text('#dash-today-collected'), /^286,5 DT$/);
+  assert.match(await text('#dash-due'), /275,5 DT · 1 vente/);
+  await page.click('#dash-due');
+  await page.waitForSelector('#sales-list');
+  assert.equal(await page.locator('#sales-filter').inputValue(), 'due');
+  assert.equal(await page.locator('#sales-list a').count(), 1);
+});
+
+await step('Rapports : mois et jour identiques aujourd’hui, catégories, meilleures ventes ; exports Excel et PDF', async () => {
+  await goto('#/reports');
+  await page.waitForSelector('#rep-total');
+  assert.match(await text('#rep-total'), /^562,0 DT$/);
+  assert.match(await text('#rep-collected'), /^286,5 DT$/);
+  assert.match(await text('#rep-cats'), /Lentilles de contact4182,0 DT.*services…\)1380,0 DTTotal5562,0 DT/); // 3 × 45,5 + 1 × 45,5 ; verres 380
+  assert.match(await text('#rep-best'), /ACUVUE-30/);
+  await page.selectOption('#rep-kind', 'day');
+  assert.match(await text('#rep-total'), /^562,0 DT$/);
+  await page.selectOption('#rep-kind', 'year');
+  assert.match(await text('#rep-total'), /^562,0 DT$/);
+  for (const [btn, ext, magic] of [['#rep-xlsx', 'xlsx', 'PK'], ['#rep-pdf', 'pdf', '%PDF']]) {
+    await page.click(btn);
+    await page.waitForSelector('#dl-save');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#dl-save')]);
+    assert.equal(dl.suggestedFilename(), `ventes_${new Date().getFullYear()}.${ext}`);
+    const path = `${OUT}/rapport.${ext}`;
+    await dl.saveAs(path);
+    const { readFileSync } = await import('node:fs');
+    assert.equal(readFileSync(path).subarray(0, magic.length).toString('latin1'), magic);
+  }
 });
 
 await step('Écran d’ordinateur (1280 px) : menu à gauche, sans débordement', async () => {

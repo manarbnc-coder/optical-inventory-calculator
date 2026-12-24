@@ -135,6 +135,8 @@ export async function settingsView() {
 export async function moreView() {
   const link = (href, title, sub, id) => h('a', { class: 'card link-row', href, id }, h('b', {}, title), h('span', { class: 'muted' }, sub), h('span', { class: 'chev' }, '›'));
   return h('section', {}, h('h1', {}, 'Plus'),
+    link('#/', 'Inventaire', 'Inventaire en cours, nouvel inventaire', 'more-inventory'),
+    link('#/reports', 'Rapports des ventes', 'Jour, mois, année · Excel, PDF', 'more-reports'),
     link('#/count', 'Comptage', 'Compter les emplacements de l’inventaire en cours', 'more-count'),
     link('#/calc', 'Calculatrice', 'Totaux par marque, cible et type', 'more-calc'),
     link('#/history', 'Historique des inventaires', 'Rapports et exports', 'more-history'),

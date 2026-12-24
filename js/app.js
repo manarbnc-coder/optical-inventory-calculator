@@ -12,6 +12,7 @@ import { stockView, productView, productFormView, stockInView, stockOutView, spl
 import { customersView, customerView, customerFormView, prescriptionFormView } from './views-customers.js';
 import { salesView, newOrderView, orderView } from './views-sales.js';
 import { moreView } from './views-settings.js';
+import { dashboardView, reportsView } from './views-reports.js';
 
 const routes = [
   [/^\/$/, homeView, 'home'],
@@ -30,6 +31,8 @@ const routes = [
   [/^\/account\/forgot$/, forgotView, 'settings'],
   [/^\/account\/reset$/, resetView, 'settings'],
   [/^\/more$/, moreView, 'more'],
+  [/^\/dashboard$/, dashboardView, 'dashboard'],
+  [/^\/reports$/, (q) => reportsView(q), 'dashboard'],
   [/^\/stock$/, stockView, 'stock'],
   [/^\/stock\/new$/, () => productFormView(null), 'stock'],
   [/^\/stock\/edit\/([^/]+)$/, productFormView, 'stock'],
@@ -47,14 +50,14 @@ const routes = [
   [/^\/sales\/new\/(direct|custom)$/, (k, q) => newOrderView(k, q), 'sales'],
   [/^\/sales\/([\w-]+)$/, orderView, 'sales'],
 ];
-const MORE_TABS = new Set(['count', 'calc', 'history', 'settings']);
+const MORE_TABS = new Set(['home', 'count', 'calc', 'history', 'settings']);
 
 const view = document.getElementById('view');
 let renderId = 0;
 
 async function render() {
   const id = ++renderId;
-  let [path, qs] = (location.hash.replace(/^#/, '') || '/').split('?');
+  let [path, qs] = (location.hash.replace(/^#/, '') || '/dashboard').split('?');
   try { path = decodeURIComponent(path || '/'); } catch { path = '/'; }
   const query = Object.fromEntries(new URLSearchParams(qs || ''));
   if (!state.settings.setupDone && path !== '/setup' && !path.startsWith('/settings') && !path.startsWith('/account')) path = '/setup';
@@ -68,7 +71,7 @@ async function render() {
   } catch (e) {
     showError(e);
     fill(view, h('section', {}, h('h1', {}, 'Impossible d’afficher cet écran'), h('p', {}, String(e?.message || e)),
-      h('a', { class: 'btn', href: '#/' }, 'Accueil')));
+      h('a', { class: 'btn', href: '#/dashboard' }, 'Accueil')));
   }
   document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (MORE_TABS.has(match[2]) ? 'more' : match[2])));
 }

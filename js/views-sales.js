@@ -11,7 +11,7 @@ const field = (label, input, hint) => h('label', { class: 'field' }, h('span', {
 const methodSelect = (id) => h('select', { id }, PAY_METHODS.map((m) => h('option', { value: m }, t(`pay.${m}`))));
 
 // ---------------------------------------------------------------- liste
-export async function salesView() {
+export async function salesView(query = {}) {
   const orders = await shop.listOrders();
   const filter = h('select', { id: 'sales-filter' },
     h('option', { value: 'open' }, 'Commandes en cours'), h('option', { value: 'due' }, 'Avec un reste à payer'), h('option', { value: 'all' }, 'Toutes les ventes'));
@@ -26,7 +26,8 @@ export async function salesView() {
       : h('p', { class: 'muted' }, 'Aucune vente dans cette liste.'));
   };
   filter.addEventListener('input', redraw);
-  if (!orders.some((o) => o.kind === 'custom' && !['delivered', 'cancelled'].includes(o.status))) filter.value = 'all';
+  if (['open', 'due', 'all'].includes(query.filter)) filter.value = query.filter;
+  else if (!orders.some((o) => o.kind === 'custom' && !['delivered', 'cancelled'].includes(o.status))) filter.value = 'all';
   redraw();
   const totalDue = orders.reduce((a, o) => a + Math.max(0, o.balance.due), 0);
   return h('section', {}, h('h1', {}, 'Ventes'),
