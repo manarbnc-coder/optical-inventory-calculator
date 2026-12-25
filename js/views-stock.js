@@ -6,6 +6,7 @@ import { t } from './i18n.js';
 import { h, fill, fmt, fmtDate, today, safe, toast, confirmDialog, state, go } from './ui.js';
 import { FULL_SHOP } from './features.js';
 import { stockMatrixTable } from './views-flow.js';
+import { isGroupId, isInventoryCorrection } from './inventory-stock.js';
 
 export const productLabel = (p, brands) => {
   const b = p.brandId ? brands.get(p.brandId)?.name : '';
@@ -22,6 +23,24 @@ export function readMoney(input, { required = false, what = 'Prix' } = {}) {
   if (m == null) throw new store.UserError(`${what} incorrect : nombre avec 1 décimale au maximum (ex. 125,5).`);
   return m;
 }
+/** Pendant un inventaire en cours : « l'emplacement de ces lunettes a-t-il déjà été compté ? » (obligatoire). */
+function countedQuestion(open, prefix, outgoing) {
+  if (!open) return { el: null, read: () => undefined };
+  const name = `${prefix}-counted`;
+  const opt = (value, text) => h('label', { class: 'radio' }, h('input', { type: 'radio', name, value, id: `${name}-${value}` }), ' ', text);
+  const el = h('fieldset', { class: 'field counted-q', id: name },
+    h('legend', {}, `Inventaire en cours (« ${open.title} ») : l’emplacement de ${outgoing ? 'cette paire' : 'ces lunettes'} a-t-il déjà été compté ?`),
+    opt('yes', outgoing ? 'Oui, elle avait déjà été comptée' : 'Oui, leur emplacement est déjà compté (elles ne sont pas dans le comptage)'),
+    opt('no', outgoing ? 'Non, pas encore comptée' : 'Non, elles seront comptées avec leur emplacement'));
+  return {
+    el,
+    read: () => {
+      const v = el.querySelector('input:checked')?.value;
+      if (!v) throw new store.UserError('Un inventaire est en cours : répondez à la question « déjà compté ? ».');
+      return v === 'yes';
+    },
+  };
+}
 const qtyInput = (id) => h('input', { type: 'text', id, inputmode: 'numeric', placeholder: '1', autocomplete: 'off' });
 function readQty(input) {
   const q = store.parseQty(input.value);
@@ -31,7 +50,7 @@ function readQty(input) {
 
 // ---------------------------------------------------------------- liste
 export async function stockView() {
-  const [{ products, levels, brands }, opening] = await Promise.all([shop.listProducts(), shop.openingStatus()]);
+  const [{ products, levels, brands }, inv] = await Promise.all([shop.listProducts(), shop.inventoryStatus()]);
   const q = h('input', { type: 'search', id: 'stock-search', placeholder: 'Rechercher : marque, référence, désignation…', autocomplete: 'off' });
   const cat = h('select', { id: 'stock-cat' }, h('option', { value: '' }, 'Toutes catégories'), CATEGORIES.map((c) => h('option', { value: c }, t(`cat.${c}`))));
   const brandSel = h('select', { id: 'stock-brand' }, h('option', { value: '' }, 'Toutes marques'),
@@ -48,6 +67,7 @@ export async function stockView() {
     totalEl.textContent = `${rows.length} produit(s) · ${fmt(rows.reduce((a, r) => a + r.n, 0))} pièce(s) en stock`;
     fill(list, rows.length ? rows.map(({ p, l, n }) => h('a', { class: `list-row link-row${p.archived ? ' archived' : ''}`, href: `#/stock/p/${encodeURIComponent(p.id)}`, 'data-product': p.id },
       h('span', { class: 'grow' }, h('b', {}, l.main), l.extra ? h('small', { class: 'muted' }, ` · ${l.extra}`) : null, h('br'), h('small', { class: 'muted' }, t(`cat.${p.category}`), p.salePrice != null ? ` · ${formatMoney(p.salePrice)}` : '')),
+      p.notFound?.qty && n > 0 ? h('span', { class: 'badge warn small' }, 'non trouvé') : null,
       h('b', { class: n > 0 ? 'stock-n' : 'stock-n zero' }, fmt(n)), h('span', { class: 'chev' }, '›')))
       : h('p', { class: 'muted' }, products.length ? 'Aucun produit ne correspond.' : 'Aucun produit pour l’instant.'));
     stockMatrixRedraw();
@@ -62,7 +82,7 @@ export async function stockView() {
   redraw();
   return h('section', {},
     h('h1', {}, 'Stock'),
-    opening.done ? null : await openingCard(opening),
+    pendingCard(inv),
     h('div', { class: 'row wrap' },
       h('a', { class: 'btn primary', href: '#/stock/in', id: 'stock-in' }, '+ Entrée de stock'),
       h('a', { class: 'btn', href: '#/stock/new', id: 'product-new' }, '+ Nouveau produit')),
@@ -71,29 +91,39 @@ export async function stockView() {
       h('label', { class: 'small' }, showArchived, ' Afficher les produits archivés'), totalEl, list));
 }
 
-async function openingCard(opening) {
-  if (!opening.latest) {
-    return h('div', { class: 'card notice' }, h('h3', {}, 'Stock de départ'),
-      h('p', { class: 'small' }, 'Quand un inventaire sera clôturé, ses résultats pourront devenir le stock de départ.'));
-  }
-  const prev = await shop.previewOpening(opening.latest.id);
-  return h('div', { class: 'card notice', id: 'opening-card' }, h('h3', {}, 'Stock de départ'),
-    h('p', {}, `Créer le stock à partir du dernier inventaire clôturé : `, h('b', {}, opening.latest.title), ` (${fmtDate(opening.latest.date)}).`),
-    h('p', {}, h('b', {}, `${fmt(prev.total)} pièce(s)`), ` réparties en ${prev.movements.length} produit(s) (marque + cible + type). Seuls les emplacements terminés comptent.`),
-    h('p', { class: 'muted small' }, 'L’inventaire n’est pas modifié. Cette opération ne se fait qu’une seule fois. Les références pourront être précisées ensuite, produit par produit.'),
-    h('button', {
-      class: 'btn primary', id: 'opening-apply', onclick: safe(async () => {
-        const ok = await confirmDialog({ title: 'Créer le stock de départ ?', message: [`${fmt(prev.total)} pièce(s) entreront dans le stock, depuis « ${opening.latest.title} ».`, 'Cette opération ne se fait qu’une fois.'], okText: 'Créer le stock' });
-        if (!ok) return;
-        const r = await shop.applyOpening(opening.latest.id);
-        toast(`Stock de départ créé : ${fmt(r.total)} pièce(s)`);
-        go('#/stock');
-      }),
-    }, 'Créer le stock de départ'));
+/** Dernier inventaire clôturé pas encore passé dans le stock (inventaires clôturés avant cette version). */
+function pendingCard(inv) {
+  if (!inv.pending) return null;
+  return h('div', { class: 'card notice', id: 'pending-card' }, h('h3', {}, 'Inventaire à reporter dans le stock'),
+    h('p', {}, 'Le dernier inventaire clôturé, ', h('b', {}, inv.pending.title), ` (${fmtDate(inv.pending.date)}), n’est pas encore dans le stock.`),
+    h('p', { class: 'muted small' }, 'Vous verrez la comparaison avant de confirmer. L’inventaire n’est pas modifié, et le stock n’est jamais doublé.'),
+    h('a', { class: 'btn primary', id: 'pending-apply', href: `#/close/${inv.pending.id}` }, 'Mettre à jour le stock'));
 }
 
 // ---------------------------------------------------------------- produit : création / modification
+/** Version simple : un produit = marque + cible + type, comme dans l'inventaire (pas de référence). */
+async function groupFormView() {
+  const brands = (await store.listBrands()).filter((b) => !b.archived);
+  const brand = h('select', { id: 'g-brand' }, h('option', { value: '' }, '— Choisir —'), brands.map((b) => h('option', { value: b.id }, b.name)));
+  const target = h('select', { id: 'g-target' }, h('option', { value: '' }, '— Choisir —'), state.settings.targets.map((x) => h('option', { value: x }, x)));
+  const type = h('select', { id: 'g-type' }, h('option', { value: '' }, '— Choisir —'), state.settings.types.map((x) => h('option', { value: x }, x)));
+  return h('section', {},
+    h('a', { class: 'back', href: '#/stock' }, '‹ Retour'),
+    h('h1', {}, 'Nouveau produit'),
+    h('p', { class: 'muted small' }, 'Comme dans l’inventaire : une marque, une cible et un type. Marque absente ? Ajoutez-la dans Paramètres → Marques.'),
+    h('form', {
+      class: 'card', novalidate: true, onsubmit: safe(async (e) => {
+        e.preventDefault();
+        const r = await shop.addGroupProduct({ brandId: brand.value, target: target.value, type: type.value });
+        toast(r.existed ? 'Ce produit existe déjà : le voici' : 'Produit créé');
+        go(`#/stock/p/${encodeURIComponent(r.product.id)}`);
+      }),
+    }, field('Marque', brand), field('Cible', target), field('Type', type),
+    h('button', { class: 'btn primary', type: 'submit', id: 'g-save' }, 'Créer le produit')));
+}
+
 export async function productFormView(id) {
+  if (!id && !FULL_SHOP) return groupFormView();
   const data = id ? await shop.getProduct(id) : null;
   if (id && !data) return h('section', {}, h('h1', {}, 'Produit introuvable'));
   const p = data?.product || {};
@@ -127,7 +157,7 @@ export async function productFormView(id) {
 export async function productView(id) {
   const data = await shop.getProduct(id);
   if (!data) return h('section', {}, h('h1', {}, 'Produit introuvable'), h('a', { class: 'btn', href: '#/stock' }, 'Stock'));
-  const { product: p, brand, moves, stock, children } = data;
+  const { product: p, brand, moves, stock, children, notFound } = data;
   const brands = new Map(brand ? [[brand.id, brand]] : []);
   const l = productLabel(p, brands);
   const isGroup = !p.ref;
@@ -136,8 +166,8 @@ export async function productView(id) {
     h('h1', { id: 'p-title' }, l.main),
     h('p', { class: 'muted' }, [t(`cat.${p.category}`), l.extra, p.archived ? 'ARCHIVÉ' : ''].filter(Boolean).join(' · ')),
     h('div', { class: 'card' },
-      h('div', { class: 'big-total' }, h('span', {}, 'En stock'), h('b', { id: 'p-stock' }, fmt(stock)), h('span', {}, stock === 0 ? 'Rupture : vous pouvez le commander pour un client' : 'pièce(s)')),
-      h('p', { class: 'center' }, p.salePrice != null ? `Prix de vente : ${formatMoney(p.salePrice)}` : 'Prix de vente non renseigné',
+      h('div', { class: 'big-total' }, h('span', {}, 'En stock'), h('b', { id: 'p-stock' }, fmt(stock)), h('span', {}, stock === 0 && FULL_SHOP ? 'Rupture : vous pouvez le commander pour un client' : 'pièce(s)')),
+      !FULL_SHOP ? null : h('p', { class: 'center' }, p.salePrice != null ? `Prix de vente : ${formatMoney(p.salePrice)}` : 'Prix de vente non renseigné',
         p.purchasePrice != null ? ` · Achat : ${formatMoney(p.purchasePrice)}` : ''),
       h('div', { class: 'row wrap' },
         FULL_SHOP && stock > 0 ? h('a', { class: 'btn primary', href: `#/sales/new/direct?product=${encodeURIComponent(p.id)}`, id: 'p-sell' }, 'Vendre') : null,
@@ -145,8 +175,14 @@ export async function productView(id) {
         !FULL_SHOP && stock > 0 ? h('a', { class: 'btn primary', href: `#/stock/out/${encodeURIComponent(p.id)}?reason=sale`, id: 'p-sell' }, 'Vente') : null,
         h('a', { class: 'btn', href: `#/stock/in?product=${encodeURIComponent(p.id)}` }, '+ Entrée'),
         h('a', { class: 'btn', href: `#/stock/out/${encodeURIComponent(p.id)}`, id: 'p-out' }, FULL_SHOP ? 'Sortie / ajustement' : 'Perte / ajustement'),
-        h('a', { class: 'btn', href: `#/stock/edit/${encodeURIComponent(p.id)}`, id: 'p-edit' }, 'Modifier'))),
-    isGroup && stock > 0 ? h('div', { class: 'card notice' }, h('h3', {}, 'Préciser les références'),
+        FULL_SHOP || !isGroupId(p.id) ? h('a', { class: 'btn', href: `#/stock/edit/${encodeURIComponent(p.id)}`, id: 'p-edit' }, 'Modifier') : null)),
+    notFound > 0 ? h('div', { class: 'card warn-card', id: 'p-notfound' },
+      h('b', {}, `${fmt(notFound)} non trouvé(s) à l’inventaire`),
+      h('p', { class: 'small' }, 'Ces pièces sont dans le stock mais n’ont pas été trouvées pendant le dernier inventaire. Si vous les retrouvez, touchez « Retrouvé ».'),
+      h('button', {
+        class: 'btn', id: 'p-found', onclick: safe(async () => { await shop.clearNotFound(p.id); toast('Marque « non trouvé » retirée'); go(`#/stock/p/${encodeURIComponent(p.id)}`); }),
+      }, 'Retrouvé')) : null,
+    FULL_SHOP && isGroup && stock > 0 ? h('div', { class: 'card notice' }, h('h3', {}, 'Préciser les références'),
       h('p', { class: 'small' }, `Ce produit vient de l’inventaire (marque + cible + type). Vous pouvez répartir ses ${fmt(stock)} pièce(s) entre des références précises.`),
       h('a', { class: 'btn', href: `#/stock/split/${encodeURIComponent(p.id)}`, id: 'p-split' }, 'Répartir en références')) : null,
     children.length ? h('div', { class: 'card' }, h('h3', {}, 'Références issues de ce groupe'),
@@ -156,7 +192,7 @@ export async function productView(id) {
         h('thead', {}, h('tr', {}, h('th', {}, 'Date'), h('th', {}, 'Mouvement'), h('th', { class: 'num' }, 'Qté'))),
         h('tbody', {}, moves.map((m) => h('tr', {},
           h('td', {}, fmtDate(m.date)),
-          h('td', {}, t(`move.${m.reason}`), m.orderId ? h('a', { href: `#/sales/${encodeURIComponent(m.orderId)}`, class: 'small' }, ' · voir la vente') : null, m.note ? h('small', { class: 'muted' }, ` · ${m.note}`) : null),
+          h('td', {}, isInventoryCorrection(m) && m.reason !== 'opening' ? 'Correction d’inventaire' : t(`move.${m.reason}`), m.orderId ? h('a', { href: `#/sales/${encodeURIComponent(m.orderId)}`, class: 'small' }, ' · voir la vente') : null, m.note ? h('small', { class: 'muted' }, ` · ${m.note}`) : null),
           h('td', { class: 'num' }, m.qty > 0 ? `+${fmt(m.qty)}` : `−${fmt(-m.qty)}`))))))
         : h('p', { class: 'muted' }, 'Aucun mouvement.')),
     h('div', { class: 'card' },
@@ -171,7 +207,8 @@ export async function productView(id) {
 
 // ---------------------------------------------------------------- entrée de stock (livraison)
 export async function stockInView(params = {}) {
-  const { products, brands, levels } = await shop.listProducts();
+  const [{ products, brands, levels }, open] = await Promise.all([shop.listProducts(), shop.openInventory()]);
+  const cq = countedQuestion(open, 'in', false);
   const active = products.filter((p) => !p.archived).map((p) => ({ p, l: productLabel(p, brands) })).sort((a, b) => a.l.main.localeCompare(b.l.main, 'fr'));
   const sel = h('select', { id: 'in-product' }, h('option', { value: '' }, '— Choisir un produit —'),
     active.map(({ p, l }) => h('option', { value: p.id, selected: p.id === params.product }, `${l.main}${l.extra ? ' · ' + l.extra : ''} (stock ${levels.get(p.id) || 0})`)));
@@ -187,18 +224,19 @@ export async function stockInView(params = {}) {
       class: 'card', novalidate: true, onsubmit: safe(async (e) => {
         e.preventDefault();
         if (!sel.value) throw new store.UserError('Choisissez un produit.');
-        await shop.recordMovement({ productId: sel.value, reason: reason.value, qty: readQty(qty), date: date.value, note: note.value });
+        await shop.recordMovement({ productId: sel.value, reason: reason.value, qty: readQty(qty), date: date.value, note: note.value, afterCount: cq.read() });
         toast('Entrée enregistrée');
         go(`#/stock/p/${encodeURIComponent(sel.value)}`);
       }),
-    }, field('Produit', sel), field('Type', reason), field('Quantité', qty), field('Date', date), field('Remarque', note),
+    }, field('Produit', sel), field('Type', reason), field('Quantité', qty), field('Date', date), field('Remarque', note), cq.el,
     h('button', { class: 'btn primary', type: 'submit', id: 'in-save' }, 'Enregistrer l’entrée')));
 }
 
 // ---------------------------------------------------------------- sortie / ajustement
 export async function stockOutView(id, query = {}) {
-  const data = await shop.getProduct(id);
+  const [data, open] = await Promise.all([shop.getProduct(id), shop.openInventory()]);
   if (!data) return h('section', {}, h('h1', {}, 'Produit introuvable'));
+  const cq = countedQuestion(open, 'out', true);
   const reason = h('select', { id: 'out-reason' },
     FULL_SHOP ? null : h('option', { value: 'sale' }, 'Vente'),
     h('option', { value: 'loss' }, t('move.loss')),
@@ -217,11 +255,11 @@ export async function stockOutView(id, query = {}) {
       class: 'card', novalidate: true, onsubmit: safe(async (e) => {
         e.preventDefault();
         const r = reason.value;
-        await shop.recordMovement({ productId: id, reason: r === 'loss' || r === 'sale' ? r : 'adjustment', sign: r === 'adjust-plus' ? 1 : -1, qty: readQty(qty), note: note.value });
+        await shop.recordMovement({ productId: id, reason: r === 'loss' || r === 'sale' ? r : 'adjustment', sign: r === 'adjust-plus' ? 1 : -1, qty: readQty(qty), note: note.value, afterCount: cq.read() });
         toast(r === 'sale' ? 'Vente enregistrée' : 'Mouvement enregistré');
         go(`#/stock/p/${encodeURIComponent(id)}`);
       }),
-    }, field('Type', reason), field('Quantité', qty), field('Remarque', note),
+    }, field('Type', reason), field('Quantité', qty), field('Remarque', note), cq.el,
     h('button', { class: 'btn primary', type: 'submit', id: 'out-save' }, 'Enregistrer')));
 }
 

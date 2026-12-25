@@ -94,13 +94,14 @@ await step('Navigation : 5 boutons (Accueil, Ventes, Clients, Stock, Plus) ; nom
 
 await step('Stock de départ : aperçu 12 pièces (emplacement non terminé exclu), créé une seule fois', async () => {
   await goto('#/stock');
-  await page.waitForSelector('#opening-card');
-  assert.match(await text('#opening-card'), /12 pièce\(s\)/);
-  assert.match(await text('#opening-card'), /3 produit/);
-  await page.click('#opening-apply');
-  await okDialog();
+  await page.waitForSelector('#pending-card');
+  await page.click('#pending-apply');
+  await page.waitForSelector('#close-table');
+  assert.match(await text('#close-total'), /12 pièce\(s\)/);
+  assert.equal(await page.locator('#close-table tbody tr').count(), 3);
+  await page.click('#close-confirm');
   await page.waitForSelector('#stock-list [data-product]');
-  assert.equal(await page.locator('#opening-card').count(), 0);
+  assert.equal(await page.locator('#pending-card').count(), 0);
   assert.match(await text('#stock-total'), /3 produit\(s\) · 12 pièce/);
   assert.equal(await stockOf(ids.rbMed), 5);
   // une deuxième fois : refusé, rien n'est doublé

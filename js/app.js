@@ -14,6 +14,7 @@ import { salesView, newOrderView, orderView } from './views-sales.js';
 import { moreView } from './views-settings.js';
 import { dashboardView, reportsView } from './views-reports.js';
 import { flowDashboardView, flowReportsView, underUpdateView } from './views-flow.js';
+import { closeView } from './views-inventory-close.js';
 import { FULL_SHOP } from './features.js';
 
 const routes = [
@@ -24,6 +25,7 @@ const routes = [
   [/^\/calc$/, calcView, 'calc'],
   [/^\/history$/, historyView, 'history'],
   [/^\/history\/([\w-]+)$/, sessionView, 'history'],
+  [/^\/close\/([\w-]+)$/, closeView, 'home'],
   [/^\/setup$/, setupView, 'settings'],
   [/^\/settings$/, settingsView, 'settings'],
   [/^\/settings\/brands$/, brandsView, 'settings'],

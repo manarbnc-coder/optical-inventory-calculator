@@ -189,3 +189,13 @@ input[type=checkbox] { width: 20px; height: 20px; min-height: 0; flex: none; mar
 label:has(> input[type=checkbox]) { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 .table .num { white-space: nowrap; }
 .stat.money b { font-size: 1.1rem; white-space: nowrap; padding-top: 4px; }
+
+/* v1.7 : inventaire → stock */
+.badge.warn { background: #fff3cd; color: #7a5200; border: 1px solid #e6c36a; margin-right: .4rem; }
+fieldset.counted-q { border: 1px solid #e6c36a; background: #fffbeb; border-radius: 10px; padding: .6rem .8rem; margin: .6rem 0; }
+fieldset.counted-q legend { font-weight: 600; padding: 0 .3rem; }
+fieldset.counted-q .radio { display: flex; align-items: center; gap: .4rem; padding: .35rem 0; min-height: 40px; }
+#close-table tr.diff td { background: #fffbeb; }
+.table.compact th, .table.compact td { padding: 6px 5px; }
+.table.compact th { font-size: .72rem; text-transform: none; letter-spacing: 0; white-space: normal; line-height: 1.15; }
+.table.compact td small { white-space: nowrap; }

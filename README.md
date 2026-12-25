@@ -14,6 +14,13 @@ Size: about 200 KB of source code. There are **no runtime dependencies and no bu
 
 ---
 
+## v1.7 (step 1): inventory → stock
+
+- Closing an inventory shows **Compté / En stock / Nouveau / Écart**, then updates the stock in one step. Closing again never doubles anything.
+- While an inventory is open, each entry or sale asks whether its location was already counted.
+- Products not found during the inventory keep their stock, marked "non trouvé" (button "Retrouvé").
+- An inventory closed with an older version is offered once on the Stock page ("Mettre à jour le stock").
+
 ## 1. Project structure
 
 ```

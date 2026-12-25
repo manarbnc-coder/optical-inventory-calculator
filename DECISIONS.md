@@ -132,6 +132,23 @@ Your request: for now, only stock management, i.e. the flow of products (how man
 | 75 | **Stock reports (day/month/year): start stock, entries, sold, losses, adjustments, end stock** (the sum is checked), by type, by target, best sold, by day/month; Excel and PDF. A cancelled sale reduces "sold". Splits into references don't change totals. | Quantities only, no money. |
 | 76 | The prescriptions setting is hidden while customers are hidden. | Belongs to the hidden part. |
 
+## OptiStock — inventory → stock (branch `step1-inventory-stock`, v1.7.0, step 1 of the update)
+
+Your request: when an inventory is closed, its counted quantities must become the stock automatically, with no duplicates, and the stock must stay right after every operation. Your answers: S1 comparison screen, S2 "déjà compté ?" question, uncounted products keep their stock with a "non trouvé" mark (Q1), references hidden.
+
+| # | Decision | Why |
+|---|---|---|
+| 77 | **Closing an inventory opens a comparison screen** (Compté / En stock / Nouveau / Écart, plus "Non trouvés"). Confirming closes the inventory AND updates the stock in one transaction. | S1. You see the numbers before anything changes; all or nothing. |
+| 78 | **One correction line per inventory and product, with a fixed identifier** (`open:<inventaire>:<produit>` for the first one = stock de départ, `inv:…` afterwards = "Correction d'inventaire"). It is **recalculated, never added**, every time the inventory is closed. | Closing twice, on two devices, or after a reopen (step 2) can never double the stock. Tested on two devices closing offline. |
+| 79 | **Calculation: new stock = counted + movements the count did not see**: sales/entries made during the inventory after their location was counted, and anything recorded after the inventory was closed. | Sales, entries and losses stay in the history; the stock equals the count. |
+| 80 | **During an open inventory, every Entrée / Vente / Perte / Ajustement asks "l'emplacement a-t-il déjà été compté ?"** (required). Stored on the movement (`duringSession`, `afterCount`). | S2: a long inventory stays exact even if you sell while counting. |
+| 81 | **Products in stock but found nowhere keep their stock**, marked "N non trouvé(s)". The mark goes down with each sale and disappears with "Retrouvé" or when a later inventory counts them. | Your answer Q1 / S3. |
+| 82 | **An inventory closed with the old version is offered once on the Stock page ("Mettre à jour le stock")**, through the same comparison screen. Only the latest closed one; never if it already has stock lines. It is not done silently in the background. | Your first inventory (you never pressed "Créer le stock de départ"). A phone not yet synced must not add stock a second time. |
+| 83 | **A closed inventory record is never modified** when it is reported to the stock: the trace goes in the settings (`stockFromSession`). Inventories closed from now on get `closedAt` (first close, kept), `lastClosedAt`, `stockAt`. | "Preserve the previous inventory without modifying its historical records." Tested byte for byte. |
+| 84 | **New products in the simple version = brand + target + type**, like the inventory; an existing one is reopened instead of duplicated. "Répartir en références" and "Modifier" are hidden for these products (existing data kept). | Your answer 13: references cancelled for now. Avoids two products for the same glasses. |
+| 85 | **"Nouvel inventaire" while one is open**: first "Clôturer l'inventaire en cours" (comparison), then back to the form. | Closing now updates the stock, so it must go through the comparison screen. |
+| 86 | No server change: new optional fields only, and the existing movement reasons (`opening`, `adjustment`) so v1.6 devices still accept the records. | Safe update; no SQL needed for this step. |
+
 ## Verified by tests
 
 Calculations:

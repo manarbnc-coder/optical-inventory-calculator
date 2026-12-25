@@ -11,23 +11,10 @@ import { currentLayout, checkLayout, layoutCount, describeLayout, ZONE_RE, SECTI
 const brandLabel = (data) => (id) => data.brands.get(id)?.name ?? '(marque inconnue)';
 const locLabel = (data) => (id) => data.locations.get(id)?.code ?? '(emplacement supprimé)';
 
-async function closeInventory(ses) {
-  const data = await store.getSessionData(ses.id);
-  const r = summarize(data);
-  const left = r.locationsTotal - r.locationsCompleted;
-  const ok = await confirmDialog({
-    title: 'Clôturer cet inventaire ?',
-    message: left
-      ? [`${left} emplacement(s) ne sont pas terminés. L’inventaire sera conservé dans l’Historique marqué INCOMPLET, et ces emplacements ne seront pas comptés.`,
-        'Un inventaire clôturé ne peut plus être modifié.']
-      : ['Tous les emplacements sont terminés. L’inventaire sera conservé dans l’Historique et ne pourra plus être modifié.'],
-    okText: left ? 'Clôturer (incomplet)' : 'Clôturer l’inventaire',
-    danger: left > 0,
-  });
-  if (!ok) return false;
-  await store.closeSession(ses.id);
-  toast('Inventaire clôturé et conservé dans l’Historique');
-  return true;
+/** La clôture se fait sur l'écran de comparaison (Compté / En stock), qui met aussi le stock à jour. */
+async function closeInventory(ses, next) {
+  go(`#/close/${ses.id}${next ? `?next=${next}` : ''}`);
+  return false;
 }
 
 // ---------------------------------------------------------------- home
@@ -108,7 +95,7 @@ export async function newView() {
       if (err) throw new store.UserError(err);
       if (layoutCount(layout) + customs.length === 0) throw new store.UserError('Il faut au moins un emplacement à compter.');
       const cur = await store.getOpenSession();
-      if (cur && !(await closeInventory(cur))) return;
+      if (cur) { toast('Clôturez d’abord l’inventaire en cours.'); await closeInventory(cur, 'new'); return; }
       await store.applyLayout(layout);
       const ses = await store.startSession({ title: title.value, date: date.value });
       toast(`Inventaire « ${ses.title} » démarré`);
@@ -124,7 +111,7 @@ export async function newView() {
     h('label', { class: 'field' }, h('span', {}, 'Sections par tiroir (S)'), sections)),
   preview,
   h('p', { class: 'muted small' }, 'Les inventaires précédents restent intacts dans l’Historique. Capacités et emplacements spéciaux : Paramètres › Emplacements.'),
-  h('button', { type: 'submit', class: 'btn primary big' }, open ? 'Clôturer l’actuel et démarrer' : 'Démarrer l’inventaire'));
+  h('button', { type: 'submit', class: 'btn primary big' }, 'Démarrer l’inventaire'));
 
   let warn = null;
   if (open) {
@@ -132,10 +119,13 @@ export async function newView() {
     warn = h('div', { class: 'card warn-card' },
       h('h3', {}, 'Un inventaire est déjà en cours'),
       h('p', {}, `« ${open.title} » — ${r.locationsCompleted} sur ${r.locationsTotal} emplacements terminés.`),
-      h('p', {}, 'Démarrer un nouvel inventaire le clôturera d’abord (il reste dans l’Historique).'),
-      h('a', { class: 'btn primary', href: '#/count' }, 'Continuer l’inventaire en cours'));
+      h('p', {}, 'Pour en démarrer un nouveau, clôturez d’abord celui-ci : vous verrez la comparaison avec le stock, puis vous reviendrez ici. Il reste dans l’Historique.'),
+      h('div', { class: 'row wrap' },
+        h('a', { class: 'btn primary', href: '#/count' }, 'Continuer l’inventaire en cours'),
+        h('a', { class: 'btn', id: 'new-close-first', href: `#/close/${open.id}?next=new` }, 'Clôturer l’inventaire en cours')));
+    return h('section', {}, h('h1', {}, 'Nouvel inventaire'), warn);
   }
-  return h('section', {}, h('h1', {}, 'Nouvel inventaire'), warn, form);
+  return h('section', {}, h('h1', {}, 'Nouvel inventaire'), form);
 }
 
 // ---------------------------------------------------------------- history

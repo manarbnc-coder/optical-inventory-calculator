@@ -140,6 +140,30 @@ await step('Stock de départ créé sur A : B ne peut pas le créer une deuxièm
   assert.equal(total, 7);
 });
 
+await step('Inventaire 2 : vente sur B pendant l’inventaire, clôture sur A ET sur B hors ligne → même stock, aucun doublon', async () => {
+  const s2 = await ev(A, `(async () => (await (await import('./js/store.js')).startSession({ title: 'Inv 2', date: '2026-12-22' })).id)()`);
+  await syncNow(A); await syncNow(B);
+  const ids = await ev(A, `(async () => { const st = await import('./js/store.js'); const gu = (await st.listBrands()).find((b) => b.name === 'Gucci').id;
+    const ses = (await st.listSessions()).find((x) => x.id === ${JSON.stringify(s2)}); return { gu, loc: ses.locationIds[0], pid: 'grp:' + gu + ':Femme:Médical' }; })()`);
+  // Sur B : l'inventaire en cours est connu, la question est obligatoire ; vendue après avoir été comptée.
+  const noAnswer = await shop(B, `try { await s.recordMovement({ productId: ${JSON.stringify(ids.pid)}, reason: 'sale', qty: 1 }); return 'ok'; } catch (e) { return e.message; }`);
+  assert.match(noAnswer, /déjà été compté/);
+  await shop(B, `await s.recordMovement({ productId: ${JSON.stringify(ids.pid)}, reason: 'sale', qty: 1, afterCount: true });`);
+  await ev(A, `(async () => { const st = await import('./js/store.js');
+    await st.addEntry({ sessionId: ${JSON.stringify(s2)}, locationId: ${JSON.stringify(ids.loc)}, brandId: ${JSON.stringify(ids.gu)}, target: 'Femme', type: 'Médical', qty: 9 });
+    await st.finishLocation(${JSON.stringify(s2)}, ${JSON.stringify(ids.loc)}); })()`);
+  await syncNow(B); await syncNow(A); await syncNow(B);
+  // Les deux appareils clôturent sans s'être synchronisés entre-temps.
+  await shop(A, `await s.applyInventory(${JSON.stringify(s2)});`);
+  await shop(B, `await s.applyInventory(${JSON.stringify(s2)});`);
+  await syncNow(A); await syncNow(B); await syncNow(A);
+  for (const d of [A, B]) {
+    assert.equal(await stockOf(d, ids.pid), 9 - 1, `${d.name} : compté 9 − 1 vendue après le comptage`);
+    const inv = await shop(d, `return (await s.listMovements()).filter((m) => m.id.startsWith('inv:')).length;`);
+    assert.equal(inv, 1, `${d.name} : une seule ligne de correction`);
+  }
+});
+
 await step('Aucune erreur JavaScript', async () => {
   assert.deepEqual(errors, []);
 });

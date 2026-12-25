@@ -4,9 +4,10 @@
 import { tx, req } from './db.js';
 import { UserError, uid, cleanName } from './store.js';
 import {
-  CATEGORIES, PAY_METHODS, ORDER_STATUSES, MOVE_REASONS, stockLevels, openingStock, splitMovements,
+  CATEGORIES, PAY_METHODS, TYPE_TO_CATEGORY, groupProductId, ORDER_STATUSES, MOVE_REASONS, stockLevels, openingStock, splitMovements,
   orderBalance, orderTotal, displayNumbers, saleMoveId, cancelMoveId, checkDirectSale, nextOrderNumber, checkShopRecord, isMoney,
 } from './shop-rules.js';
+import { inventoryPlan, pendingInventory, notFoundLeft, appliedSessions } from './inventory-stock.js';
 
 const getAll = (store, index, key) => req(index ? store.index(index).getAll(key) : store.getAll());
 const todayIso = () => {
@@ -39,7 +40,8 @@ export async function getProduct(id) {
     const moves = (await getAll(s.movements, 'product', id)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.createdAt - a.createdAt);
     const brand = p.brandId ? await req(s.brands.get(p.brandId)) : null;
     const children = (await getAll(s.products)).filter((x) => x.parentId === id);
-    return { product: p, brand, moves, stock: moves.reduce((a, m) => a + m.qty, 0), children };
+    const stock = moves.reduce((a, m) => a + m.qty, 0);
+    return { product: p, brand, moves, stock, children, notFound: notFoundLeft(p, moves, stock) };
   });
 }
 
@@ -103,18 +105,130 @@ const MANUAL = { purchase: 1, return: 1, sale: -1, loss: -1, adjustment: 0 }; //
  * Entrée ou sortie manuelle. qty > 0. purchase/return ajoutent, sale (vente simple) et loss retirent,
  * adjustment : sign = +1 ou -1. Une sortie ne peut pas rendre le stock négatif.
  */
-export async function recordMovement({ productId, reason, qty, sign, date, note }) {
+export async function recordMovement({ productId, reason, qty, sign, date, note, afterCount }) {
   if (!(reason in MANUAL)) throw new UserError('Type de mouvement incorrect.');
   if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 999999) throw new UserError('La quantité doit être un nombre entier supérieur à 0.');
   const dir = MANUAL[reason] || (sign < 0 ? -1 : 1);
-  return tx(['products', 'movements'], 'readwrite', async (s) => {
+  return tx(['products', 'movements', 'sessions'], 'readwrite', async (s) => {
     const p = await req(s.products.get(productId));
     if (!p) throw new UserError('Ce produit n’existe plus.');
     const stock = (await getAll(s.movements, 'product', productId)).reduce((a, m) => a + m.qty, 0);
     if (dir < 0 && qty > stock) throw new UserError(`Stock insuffisant : ${stock} disponible(s).`);
     const mv = { id: uid(), productId, qty: dir * qty, reason, date: isoDate(date) || todayIso(), note: text(note, 300, 'Remarque') || null, createdAt: Date.now() };
+    // Pendant un inventaire en cours : on note si l'emplacement de ces lunettes était déjà compté,
+    // pour que la clôture calcule le bon stock (voir inventory-stock.js).
+    const open = (await getAll(s.sessions)).find((x) => x.status === 'open');
+    if (open) {
+      if (typeof afterCount !== 'boolean') throw new UserError('Un inventaire est en cours : indiquez si l’emplacement de ces lunettes a déjà été compté.');
+      mv.duringSession = open.id;
+      mv.afterCount = afterCount;
+    }
     s.movements.put(must('movements', mv));
     return mv;
+  });
+}
+
+/** Inventaire en cours (ou null), pour savoir s'il faut poser la question « déjà compté ? ». */
+export async function openInventory() {
+  return tx(['sessions'], 'readonly', async (s) => (await getAll(s.sessions)).find((x) => x.status === 'open') || null);
+}
+
+/**
+ * Produit « marque + cible + type » (comme l'inventaire). Identifiant fixe : s'il existe déjà, il est retourné
+ * (réactivé s'il était archivé) au lieu d'en créer un deuxième.
+ */
+export async function addGroupProduct({ brandId, target, type }) {
+  if (!brandId) throw new UserError('Choisissez une marque.');
+  if (!target) throw new UserError('Choisissez une cible.');
+  if (!type) throw new UserError('Choisissez un type.');
+  return tx(['products', 'brands'], 'readwrite', async (s) => {
+    const b = await req(s.brands.get(brandId));
+    if (!b) throw new UserError('Marque introuvable.');
+    const id = groupProductId(brandId, target, type);
+    const cur = await req(s.products.get(id));
+    if (cur) {
+      if (cur.archived) s.products.put({ ...cur, archived: false, updatedAt: Date.now() });
+      return { product: cur, existed: true };
+    }
+    const now = Date.now();
+    const p = must('products', {
+      id, ref: '', brandId, name: b.name, target, category: TYPE_TO_CATEGORY[type] || 'accessory', parentId: null,
+      salePrice: null, purchasePrice: null, archived: false, createdAt: now, updatedAt: now,
+    });
+    s.products.put(p);
+    return { product: p, existed: false };
+  });
+}
+
+/** « Retrouvé » : efface la marque « non trouvé à l'inventaire » (le stock ne change pas). */
+export async function clearNotFound(productId) {
+  return tx(['products'], 'readwrite', async (s) => {
+    const p = await req(s.products.get(productId));
+    if (!p) throw new UserError('Ce produit n’existe plus.');
+    s.products.put(must('products', { ...p, notFound: null, updatedAt: Date.now() }));
+  });
+}
+
+// ---------------------------------------------------------------- inventaire → stock
+/** Lecture des données nécessaires au calcul (dans une transaction déjà ouverte). */
+async function planIn(s, sessionId, { closing }) {
+  const session = await req(s.sessions.get(sessionId));
+  if (!session) throw new UserError('Inventaire introuvable.');
+  const settings = (await req(s.meta.get('settings')))?.value || {};
+  const [entries, progress, brands, products, movements] = await Promise.all([
+    getAll(s.entries, 'session', sessionId), getAll(s.progress, 'session', sessionId), getAll(s.brands), getAll(s.products), getAll(s.movements)]);
+  const openingElsewhere = movements.some((m) => m.reason === 'opening' && m.sessionId && m.sessionId !== sessionId);
+  const opening = settings.stockStartedFrom ? settings.stockStartedFrom === sessionId : !openingElsewhere;
+  const now = Date.now();
+  const closedAt = session.closedAt || (closing ? now : session.createdAt);
+  const plan = inventoryPlan({ session, entries, progress, brands: new Map(brands.map((b) => [b.id, b])), products, movements, opening, closedAt, now });
+  return { session, settings, plan, opening, now };
+}
+
+/** État : inventaire en cours, et dernier inventaire clôturé pas encore passé dans le stock (anciennes versions). */
+export async function inventoryStatus() {
+  return tx(['meta', 'sessions', 'movements'], 'readonly', async (s) => {
+    const settings = (await req(s.meta.get('settings')))?.value || {};
+    const sessions = await getAll(s.sessions);
+    const applied = appliedSessions(await getAll(s.movements));
+    return { open: sessions.find((x) => x.status === 'open') || null, pending: pendingInventory(sessions, settings, applied) };
+  });
+}
+
+/** Aperçu de la comparaison Compté / En stock / Nouveau stock, sans rien enregistrer. */
+export async function previewInventory(sessionId) {
+  return tx(['meta', 'sessions', 'entries', 'progress', 'brands', 'products', 'movements'], 'readonly', async (s) => {
+    const ses = await req(s.sessions.get(sessionId));
+    const r = await planIn(s, sessionId, { closing: ses?.status === 'open' });
+    return { session: r.session, plan: r.plan, opening: r.opening };
+  });
+}
+
+/**
+ * Clôture l'inventaire (s'il est en cours) ET met le stock à jour, en UNE transaction.
+ * Rien n'est supprimé dans l'inventaire. La date de première clôture est conservée.
+ * Sur un inventaire déjà clôturé : seulement s'il est le dernier et pas encore dans le stock.
+ */
+export async function applyInventory(sessionId) {
+  return tx(['meta', 'sessions', 'entries', 'progress', 'brands', 'products', 'movements'], 'readwrite', async (s) => {
+    const ses = await req(s.sessions.get(sessionId));
+    if (!ses) throw new UserError('Inventaire introuvable.');
+    const closing = ses.status === 'open';
+    if (!closing) {
+      const pending = pendingInventory(await getAll(s.sessions), (await req(s.meta.get('settings')))?.value || {}, appliedSessions(await getAll(s.movements)));
+      if (!pending || pending.id !== sessionId) throw new UserError('Cet inventaire est déjà dans le stock, ou un inventaire plus récent existe.');
+    }
+    const { settings, plan, opening, now } = await planIn(s, sessionId, { closing });
+    for (const p of plan.newProducts) s.products.put(must('products', p));
+    for (const p of plan.productUpdates) s.products.put(must('products', p));
+    for (const id of plan.remove) s.movements.delete(id);
+    for (const m of plan.put) s.movements.put(must('movements', m));
+    // Un inventaire déjà clôturé n'est PAS modifié : la trace « reporté dans le stock » va dans les réglages.
+    if (closing) s.sessions.put({ ...ses, status: 'closed', closedAt: ses.closedAt || now, lastClosedAt: now, stockAt: now });
+    const newSettings = { ...settings, stockFromSession: sessionId };
+    if (opening && !settings.stockStartedFrom) newSettings.stockStartedFrom = sessionId;
+    s.meta.put({ key: 'settings', value: newSettings });
+    return plan;
   });
 }
 

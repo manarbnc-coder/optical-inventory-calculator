@@ -238,11 +238,13 @@ await step('Emplacement avec des lignes en cours : suppression refusée ; ajout 
 
 await step('12. Nouvel inventaire : l’ancien est clôturé (incomplet) et reste dans l’historique', async () => {
   await p.goto(URL + '#/new');
+  await p.click('#new-close-first');
+  await p.waitForSelector('#close-page');
+  assert.match(await p.textContent('#close-page'), /INCOMPLET/);
+  await p.click('#close-confirm');
   await p.waitForSelector('#ses-title');
   await p.fill('#ses-title', 'Inventaire B');
   await p.click('form button[type=submit]');
-  assert.match(await p.locator('dialog').textContent(), /INCOMPLET/);
-  await p.locator('dialog .btn.danger').click();
   await p.waitForSelector('.tiles');
   assert.equal(await p.locator('.tile.pending').count(), 29);
   await p.goto(URL + '#/history');
@@ -270,6 +272,11 @@ await step('Marque utilisée : archivée, pas supprimée ; l’historique garde 
 
 await step('Disposition du magasin choisie au démarrage : 2 zones, 2 tiroirs × 3 sections', async () => {
   await p.goto(URL + '#/new');
+  await p.click('#new-close-first');
+  await p.waitForSelector('#close-page');
+  assert.match(await p.textContent('#close-page'), /INCOMPLET/);
+  await p.click('#close-confirm');
+  await p.waitForSelector('#ses-title');
   await p.waitForSelector('#lay-zones');
   assert.equal(await p.inputValue('#lay-zones'), '4');
   assert.equal(await p.inputValue('#lay-drawers'), '6');
@@ -286,7 +293,6 @@ await step('Disposition du magasin choisie au démarrage : 2 zones, 2 tiroirs ×
   assert.match(await p.textContent('#lay-preview'), /9 emplacement\(s\) à compter : E1–E2 · D1–D2 × S1–S3 \+ 1 autre\(s\) \(V1\)/);
   await p.fill('#ses-title', 'Inventaire C');
   await p.click('form button[type=submit]');
-  await p.locator('dialog .btn.danger').click();          // clôture de l’inventaire B (incomplet)
   await p.waitForSelector('.tiles');
   const codes = await p.locator('.tile').evaluateAll((els) => els.map((e) => e.dataset.code));
   assert.deepEqual(codes, ['E1', 'E2', 'D1-S1', 'D1-S2', 'D1-S3', 'D2-S1', 'D2-S2', 'D2-S3', 'V1']);
@@ -302,6 +308,8 @@ await step('Après réduction : les anciens inventaires gardent leurs emplacemen
   assert.match(txt, /3 sur 29 emplacements terminés/);   // V1 a été ajouté pendant l’inventaire A
   assert.match(txt, /D3-S1/);     // tiroir D3 retiré de la disposition, mais conservé dans l’historique
   await p.goto(URL + '#/new');
+  await p.click('#new-close-first');
+  await p.click('#close-confirm');
   await p.waitForSelector('#lay-zones');
   assert.equal(await p.inputValue('#lay-zones'), '2');
   assert.equal(await p.inputValue('#lay-sections'), '3');

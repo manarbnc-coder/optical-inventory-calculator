@@ -51,8 +51,8 @@ await step('Préparation : inventaire clôturé puis stock de départ (Ray-Ban H
   ids.rbMed = `grp:${ids.rb}:Homme:Médical`;
   ids.guSol = `grp:${ids.gu}:Femme:Solaire`;
   await goto('#/stock');
-  await page.click('#opening-apply');
-  await okDialog();
+  await page.click('#pending-apply');
+  await page.click('#close-confirm');
   await page.waitForSelector('#stock-list [data-product]');
 });
 

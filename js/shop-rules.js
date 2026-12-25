@@ -164,10 +164,12 @@ export function checkShopRecord(kind, d) {
     case 'products':
       return isStr(d.id) && typeof d.ref === 'string' && d.ref.length < 100 && optStr(d.brandId, 500) && optStr(d.name, 200)
         && CATEGORIES.includes(d.category) && optStr(d.target, 100) && optStr(d.parentId, 500)
-        && optMoney(d.salePrice) && optMoney(d.purchasePrice) && (d.archived === undefined || typeof d.archived === 'boolean') && isTime(d.createdAt);
+        && optMoney(d.salePrice) && optMoney(d.purchasePrice) && (d.archived === undefined || typeof d.archived === 'boolean') && isTime(d.createdAt)
+        && (d.notFound == null || (typeof d.notFound === 'object' && isInt(d.notFound.qty) && d.notFound.qty >= 0 && optStr(d.notFound.sessionId, 500) && isTime(d.notFound.at)));
     case 'movements':
       return isStr(d.id) && isStr(d.productId) && isInt(d.qty) && d.qty !== 0 && Math.abs(d.qty) <= 999999
-        && MOVE_REASONS.includes(d.reason) && optDate(d.date) && optStr(d.orderId, 500) && optStr(d.note) && isTime(d.createdAt);
+        && MOVE_REASONS.includes(d.reason) && optDate(d.date) && optStr(d.orderId, 500) && optStr(d.note) && isTime(d.createdAt)
+        && optStr(d.sessionId, 500) && optStr(d.duringSession, 500) && (d.afterCount == null || typeof d.afterCount === 'boolean');
     case 'customers':
       return isStr(d.id) && isStr(d.name, 200) && optStr(d.phone, 40) && optStr(d.address, 500) && optDate(d.birthDate)
         && (d.archived === undefined || typeof d.archived === 'boolean') && isTime(d.createdAt);

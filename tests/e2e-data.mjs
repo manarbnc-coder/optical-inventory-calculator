@@ -223,10 +223,12 @@ await step('14. Restauration échouée : fichier corrompu ou modifié refusé, d
 
 await step('12. Clôture puis nouvel inventaire : l’historique reste complet', async () => {
   await p.goto(URL + '#/new');
+  await p.click('#new-close-first');
+  await p.waitForSelector('#close-page');
+  await p.click('#close-confirm');
   await p.waitForSelector('#ses-title');
   await p.fill('#ses-title', 'Inventaire janvier');
   await p.click('form button[type=submit]');
-  await p.locator('dialog .btn.danger').click();
   await p.waitForSelector('.tiles');
   await p.goto(URL + '#/history');
   await p.waitForSelector('.session-row');
