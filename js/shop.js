@@ -98,9 +98,9 @@ export async function setProductArchived(id, archived) {
   });
 }
 
-const MANUAL = { purchase: 1, return: 1, loss: -1, adjustment: 0 };
+const MANUAL = { purchase: 1, return: 1, sale: -1, loss: -1, adjustment: 0 }; // sale ici = vente simple (sans commande)
 /**
- * Entrée ou sortie manuelle. qty > 0. purchase/return ajoutent, loss retire,
+ * Entrée ou sortie manuelle. qty > 0. purchase/return ajoutent, sale (vente simple) et loss retirent,
  * adjustment : sign = +1 ou -1. Une sortie ne peut pas rendre le stock négatif.
  */
 export async function recordMovement({ productId, reason, qty, sign, date, note }) {
@@ -479,4 +479,8 @@ export async function loadReportData() {
       getAll(s.orders), getAll(s.payments), getAll(s.products), getAll(s.customers), getAll(s.brands), getAll(s.movements), req(s.meta.get('settings'))]);
     return { orders, payments, products, customers, brands: new Map(brands.map((b) => [b.id, b])), levels: stockLevels(movements), shopName: settings?.value?.shopName || '' };
   });
+}
+
+export async function listMovements() {
+  return tx(['movements'], 'readonly', (s) => getAll(s.movements));
 }

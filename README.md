@@ -128,7 +128,11 @@ node tools/configure-cloud.mjs https://<project>.supabase.co <public anon/publis
 
 Extra tests: `tests/sql/run.sh <psql connection options>` (security rules on a local PostgreSQL) and `tests/e2e-accounts.mjs` (run against a copy configured with `https://demo-project.supabase.co sb_publishable_TESTKEY`, see the top of that file).
 
-### OptiStock — shop management (v1.4)
+### OptiStock — current version (v1.6): stock management only
+
+Only the flow of products is shown (stock, sales as quantities, inventory, stock reports). Sales, customers, prescriptions, orders and payments are hidden ("en cours de mise à jour"), with their data kept. Switch: `FULL_SHOP` in `js/features.js`.
+
+### OptiStock — full shop management (v1.4–1.5, hidden for now)
 
 Stock, customers, prescriptions (one shop computer only), direct sales, custom orders and payments in instalments. Dashboard (Accueil) and sales reports by day, month or year, with Excel and PDF export (v1.5).
 Tests: `tests/e2e-shop.mjs` and `tests/e2e-shop-sync.mjs` (same setup as `tests/e2e-accounts.mjs`).

@@ -4,6 +4,8 @@ import * as store from './store.js';
 import { CATEGORIES, parseMoney, formatMoney } from './shop-rules.js';
 import { t } from './i18n.js';
 import { h, fill, fmt, fmtDate, today, safe, toast, confirmDialog, state, go } from './ui.js';
+import { FULL_SHOP } from './features.js';
+import { stockMatrixTable } from './views-flow.js';
 
 export const productLabel = (p, brands) => {
   const b = p.brandId ? brands.get(p.brandId)?.name : '';
@@ -48,7 +50,14 @@ export async function stockView() {
       h('span', { class: 'grow' }, h('b', {}, l.main), l.extra ? h('small', { class: 'muted' }, ` · ${l.extra}`) : null, h('br'), h('small', { class: 'muted' }, t(`cat.${p.category}`), p.salePrice != null ? ` · ${formatMoney(p.salePrice)}` : '')),
       h('b', { class: n > 0 ? 'stock-n' : 'stock-n zero' }, fmt(n)), h('span', { class: 'chev' }, '›')))
       : h('p', { class: 'muted' }, products.length ? 'Aucun produit ne correspond.' : 'Aucun produit pour l’instant.'));
+    stockMatrixRedraw();
   };
+  // Résumé : combien de lunettes par type et par cible (tous produits actifs)
+  const matrixBox = h('div', { id: 'stock-summary' });
+  function stockMatrixRedraw() {
+    const movements = [...levels].map(([productId, qty]) => ({ productId, qty }));
+    fill(matrixBox, stockMatrixTable(products.filter((p) => !p.archived), movements, 'stock-matrix'));
+  }
   for (const el of [q, cat, brandSel, showArchived]) el.addEventListener('input', redraw);
   redraw();
   return h('section', {},
@@ -57,6 +66,7 @@ export async function stockView() {
     h('div', { class: 'row wrap' },
       h('a', { class: 'btn primary', href: '#/stock/in', id: 'stock-in' }, '+ Entrée de stock'),
       h('a', { class: 'btn', href: '#/stock/new', id: 'product-new' }, '+ Nouveau produit')),
+    h('div', { class: 'card' }, h('h3', {}, 'En stock : par type et par cible'), matrixBox),
     h('div', { class: 'card' }, q, h('div', { class: 'row wrap filters' }, cat, brandSel),
       h('label', { class: 'small' }, showArchived, ' Afficher les produits archivés'), totalEl, list));
 }
@@ -130,10 +140,11 @@ export async function productView(id) {
       h('p', { class: 'center' }, p.salePrice != null ? `Prix de vente : ${formatMoney(p.salePrice)}` : 'Prix de vente non renseigné',
         p.purchasePrice != null ? ` · Achat : ${formatMoney(p.purchasePrice)}` : ''),
       h('div', { class: 'row wrap' },
-        stock > 0 ? h('a', { class: 'btn primary', href: `#/sales/new/direct?product=${encodeURIComponent(p.id)}`, id: 'p-sell' }, 'Vendre') : null,
-        h('a', { class: `btn${stock > 0 ? '' : ' primary'}`, href: `#/sales/new/custom?product=${encodeURIComponent(p.id)}`, id: 'p-order' }, 'Commander ce produit pour un client'),
+        FULL_SHOP && stock > 0 ? h('a', { class: 'btn primary', href: `#/sales/new/direct?product=${encodeURIComponent(p.id)}`, id: 'p-sell' }, 'Vendre') : null,
+        FULL_SHOP ? h('a', { class: `btn${stock > 0 ? '' : ' primary'}`, href: `#/sales/new/custom?product=${encodeURIComponent(p.id)}`, id: 'p-order' }, 'Commander ce produit pour un client') : null,
+        !FULL_SHOP && stock > 0 ? h('a', { class: 'btn primary', href: `#/stock/out/${encodeURIComponent(p.id)}?reason=sale`, id: 'p-sell' }, 'Vente') : null,
         h('a', { class: 'btn', href: `#/stock/in?product=${encodeURIComponent(p.id)}` }, '+ Entrée'),
-        h('a', { class: 'btn', href: `#/stock/out/${encodeURIComponent(p.id)}`, id: 'p-out' }, 'Sortie / ajustement'),
+        h('a', { class: 'btn', href: `#/stock/out/${encodeURIComponent(p.id)}`, id: 'p-out' }, FULL_SHOP ? 'Sortie / ajustement' : 'Perte / ajustement'),
         h('a', { class: 'btn', href: `#/stock/edit/${encodeURIComponent(p.id)}`, id: 'p-edit' }, 'Modifier'))),
     isGroup && stock > 0 ? h('div', { class: 'card notice' }, h('h3', {}, 'Préciser les références'),
       h('p', { class: 'small' }, `Ce produit vient de l’inventaire (marque + cible + type). Vous pouvez répartir ses ${fmt(stock)} pièce(s) entre des références précises.`),
@@ -185,26 +196,29 @@ export async function stockInView(params = {}) {
 }
 
 // ---------------------------------------------------------------- sortie / ajustement
-export async function stockOutView(id) {
+export async function stockOutView(id, query = {}) {
   const data = await shop.getProduct(id);
   if (!data) return h('section', {}, h('h1', {}, 'Produit introuvable'));
   const reason = h('select', { id: 'out-reason' },
+    FULL_SHOP ? null : h('option', { value: 'sale' }, 'Vente'),
     h('option', { value: 'loss' }, t('move.loss')),
     h('option', { value: 'adjust-minus' }, 'Ajustement (−) : il y en a moins'),
     h('option', { value: 'adjust-plus' }, 'Ajustement (+) : il y en a plus'));
+  if (query.reason && [...reason.options].some((o) => o.value === query.reason)) reason.value = query.reason;
+  else if (!FULL_SHOP) reason.value = 'loss';
   const qty = qtyInput('out-qty');
-  const note = h('input', { type: 'text', id: 'out-note', maxlength: 300, placeholder: 'Raison (facultatif)' });
+  const note = h('input', { type: 'text', id: 'out-note', maxlength: 300, placeholder: 'Remarque (facultatif)' });
   return h('section', {},
     h('a', { class: 'back', href: `#/stock/p/${encodeURIComponent(id)}` }, '‹ Retour'),
-    h('h1', {}, 'Sortie ou ajustement'),
+    h('h1', {}, FULL_SHOP ? 'Sortie ou ajustement' : 'Vente, sortie ou ajustement'),
     h('p', {}, `Stock actuel : `, h('b', {}, fmt(data.stock))),
-    h('p', { class: 'muted small' }, 'Les ventes et les retours de commandes se font depuis l’écran Ventes.'),
+    FULL_SHOP ? h('p', { class: 'muted small' }, 'Les ventes et les retours de commandes se font depuis l’écran Ventes.') : null,
     h('form', {
       class: 'card', novalidate: true, onsubmit: safe(async (e) => {
         e.preventDefault();
         const r = reason.value;
-        await shop.recordMovement({ productId: id, reason: r === 'loss' ? 'loss' : 'adjustment', sign: r === 'adjust-plus' ? 1 : -1, qty: readQty(qty), note: note.value });
-        toast('Mouvement enregistré');
+        await shop.recordMovement({ productId: id, reason: r === 'loss' || r === 'sale' ? r : 'adjustment', sign: r === 'adjust-plus' ? 1 : -1, qty: readQty(qty), note: note.value });
+        toast(r === 'sale' ? 'Vente enregistrée' : 'Mouvement enregistré');
         go(`#/stock/p/${encodeURIComponent(id)}`);
       }),
     }, field('Type', reason), field('Quantité', qty), field('Remarque', note),

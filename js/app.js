@@ -13,6 +13,8 @@ import { customersView, customerView, customerFormView, prescriptionFormView } f
 import { salesView, newOrderView, orderView } from './views-sales.js';
 import { moreView } from './views-settings.js';
 import { dashboardView, reportsView } from './views-reports.js';
+import { flowDashboardView, flowReportsView, underUpdateView } from './views-flow.js';
+import { FULL_SHOP } from './features.js';
 
 const routes = [
   [/^\/$/, homeView, 'home'],
@@ -31,8 +33,8 @@ const routes = [
   [/^\/account\/forgot$/, forgotView, 'settings'],
   [/^\/account\/reset$/, resetView, 'settings'],
   [/^\/more$/, moreView, 'more'],
-  [/^\/dashboard$/, dashboardView, 'dashboard'],
-  [/^\/reports$/, (q) => reportsView(q), 'dashboard'],
+  [/^\/dashboard$/, FULL_SHOP ? dashboardView : flowDashboardView, 'dashboard'],
+  [/^\/reports$/, (q) => (FULL_SHOP ? reportsView(q) : flowReportsView(q)), 'dashboard'],
   [/^\/stock$/, stockView, 'stock'],
   [/^\/stock\/new$/, () => productFormView(null), 'stock'],
   [/^\/stock\/edit\/([^/]+)$/, productFormView, 'stock'],
@@ -50,7 +52,11 @@ const routes = [
   [/^\/sales\/new\/(direct|custom)$/, (k, q) => newOrderView(k, q), 'sales'],
   [/^\/sales\/([\w-]+)$/, orderView, 'sales'],
 ];
-const MORE_TABS = new Set(['home', 'count', 'calc', 'history', 'settings']);
+const MORE_TABS = new Set(['count', 'calc', 'history', 'settings']);
+// Parties cachées pour l'instant : l'écran « en cours de mise à jour » remplace ventes et clients.
+if (!FULL_SHOP) {
+  for (const r of routes) if (r[2] === 'sales' || r[2] === 'clients') r[1] = underUpdateView;
+}
 
 const view = document.getElementById('view');
 let renderId = 0;

@@ -7,6 +7,7 @@ import { APP_VERSION } from './version.js';
 import { cloudEnabled } from './cloud.js';
 import { getAccount } from './sync.js';
 import { isPrescriptionDevice, setPrescriptionDevice } from './shop.js';
+import { FULL_SHOP } from './features.js';
 import { h, fill, fmt, safe, toast, confirmDialog, promptDialog, state, go } from './ui.js';
 
 async function refreshSettings() { state.settings = await store.getSettings(); }
@@ -119,7 +120,7 @@ export async function settingsView() {
     link('#/settings/brands', 'Marques', `${nb} active(s)`),
     link('#/settings/locations', 'Emplacements', `${nl} actif(s)`),
     link('#/settings/classes', 'Classifications', `${state.settings.targets.join(', ')} · ${state.settings.types.join(', ')}`),
-    await rxDeviceSection(),
+    FULL_SHOP ? await rxDeviceSection() : null,
     await backupSection(),
     h('div', { class: 'card notice' },
       h('h3', {}, 'Confidentialité et sécurité'),
@@ -136,7 +137,7 @@ export async function moreView() {
   const link = (href, title, sub, id) => h('a', { class: 'card link-row', href, id }, h('b', {}, title), h('span', { class: 'muted' }, sub), h('span', { class: 'chev' }, '›'));
   return h('section', {}, h('h1', {}, 'Plus'),
     link('#/', 'Inventaire', 'Inventaire en cours, nouvel inventaire', 'more-inventory'),
-    link('#/reports', 'Rapports des ventes', 'Jour, mois, année · Excel, PDF', 'more-reports'),
+    link('#/reports', FULL_SHOP ? 'Rapports des ventes' : 'Rapports du stock', 'Jour, mois, année · Excel, PDF', 'more-reports'),
     link('#/count', 'Comptage', 'Compter les emplacements de l’inventaire en cours', 'more-count'),
     link('#/calc', 'Calculatrice', 'Totaux par marque, cible et type', 'more-calc'),
     link('#/history', 'Historique des inventaires', 'Rapports et exports', 'more-history'),

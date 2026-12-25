@@ -118,6 +118,20 @@ Your answers: prices in dinar with 1 decimal; name OptiStock; stock products = i
 | 68 | **Exports: Excel (6 sheets: summary, by day/month, categories, best sellers, balances, cancelled) and PDF**, created on the device. Amounts in dinars with 1 decimal. | Your requirement; nothing is sent anywhere. |
 | 69 | **No shortage alerts** on the dashboard (it shows only the number of pieces in stock). | You asked for none. |
 
+## OptiStock — simple stock version (branch `simple-stock`, v1.6.0)
+
+Your request: for now, only stock management, i.e. the flow of products (how many glasses, type, target). Hide the rest, don't delete it.
+
+| # | Decision | Why |
+|---|---|---|
+| 70 | **Menu: Accueil, Stock, Inventaire, Ventes, Clients, Plus.** Ventes and Clients (customers, prescriptions, custom orders, payments) open a page "En cours de mise à jour". | Your answer: keep the buttons, say the part is being updated. |
+| 71 | **Nothing is deleted.** Customers, orders, payments and prescriptions already entered stay stored, backed up and synced. The full version is switched by one setting in `js/features.js` (`FULL_SHOP`). | Hiding only, reversible. |
+| 72 | **A sale = "Vente" in a product's Sortie screen: quantity only**, no price, no customer. Refused if the stock is short. Recorded as a stock movement "Vente" (same type as before, so old v1.5 devices accept it). | Your answer "A Sortie line". |
+| 73 | **Stock shows how many glasses by type × target** (table at the top of Stock and on Accueil). | "it include just how many glasses, type, target". |
+| 74 | **Accueil: pieces in stock, type × target table, today and this month (entries, sold, losses).** | Flow of products. |
+| 75 | **Stock reports (day/month/year): start stock, entries, sold, losses, adjustments, end stock** (the sum is checked), by type, by target, best sold, by day/month; Excel and PDF. A cancelled sale reduces "sold". Splits into references don't change totals. | Quantities only, no money. |
+| 76 | The prescriptions setting is hidden while customers are hidden. | Belongs to the hidden part. |
+
 ## Verified by tests
 
 Calculations:
@@ -130,6 +144,8 @@ Browser tests: 29, covering all 14 scenarios from your brief:
 - entries, empty location, reopening, the same brand in several locations, filters and exclusions;
 - restart, offline mode, Excel and PDF content (read back with independent readers), backup and restore including the encrypted case and a wrong password;
 - invalid quantities and duplicate brands, a simulated full storage, and corrupted or modified backup files.
+
+Simple stock version: 6 unit tests on the stock flow with hand-checked quantities (`tests/stock-reports.test.mjs`) and a browser test (`tests/e2e-simple.mjs`, 10 steps). The full-version tests still pass (they switch the full version on in the test browser only).
 
 Phase 4 (reports): 7 unit tests with figures checked by hand (`tests/shop-reports.test.mjs`: periods incl. leap year, sales vs received, cancellations, categories, balances, refunds, dashboard, valid Excel/PDF) plus 2 browser steps (dashboard figures, reports and both exports).
 

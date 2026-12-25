@@ -25,6 +25,7 @@ async function step(name, fn) {
 async function newDevice(name) {
   const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, serviceWorkers: 'block' });
   ctx.setDefaultTimeout(8000);
+  await ctx.addInitScript(() => localStorage.setItem('optistock.fullShop', '1'));
   await ctx.route(`${CLOUD}/**`, (r) => { sent.push(r.request().postData() || ''); return mock.handle(r, name); });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));

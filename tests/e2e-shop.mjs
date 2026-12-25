@@ -23,6 +23,8 @@ async function step(name, fn) {
 }
 const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, acceptDownloads: true });
 ctx.setDefaultTimeout(8000);
+// Version complète (cachée pour l'instant dans l'application)
+await ctx.addInitScript(() => localStorage.setItem('optistock.fullShop', '1'));
 const page = await ctx.newPage();
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('dialog', (d) => d.accept());
@@ -81,7 +83,7 @@ await step('Préparation : inventaire clôturé (Ray-Ban Homme Médical 5 + Sola
 
 await step('Navigation : 5 boutons (Accueil, Ventes, Clients, Stock, Plus) ; nom OptiStock', async () => {
   const labels = await page.locator('#tabs a span').allTextContents();
-  assert.deepEqual(labels, ['Accueil', 'Ventes', 'Clients', 'Stock', 'Plus']);
+  assert.deepEqual(labels, ['Accueil', 'Stock', 'Inventaire', 'Ventes', 'Clients', 'Plus']);
   assert.equal(await page.title(), 'OptiStock');
   await page.click('#tabs a[data-tab=more]');
   await page.waitForSelector('#more-calc');
