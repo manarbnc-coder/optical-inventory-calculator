@@ -135,3 +135,18 @@ export function pendingInventory(sessions, settings = {}, appliedIds = new Set()
   if (!latest || latest.stockAt || latest.id === settings.stockStartedFrom || latest.id === settings.stockFromSession || appliedIds.has(latest.id)) return null;
   return latest;
 }
+
+/**
+ * Peut-on rouvrir cet inventaire ? null si oui, sinon la raison (en clair).
+ * Seulement le plus récent, seulement s'il est clôturé, s'il n'y a pas d'inventaire en cours,
+ * et si aucun inventaire plus récent n'a été démarré.
+ */
+export function reopenProblem(sessions, id) {
+  const ses = sessions.find((x) => x.id === id);
+  if (!ses) return 'Inventaire introuvable.';
+  if (ses.status !== 'closed') return 'Cet inventaire est déjà en cours.';
+  if (sessions.some((x) => x.status === 'open')) return 'Un inventaire est en cours : clôturez-le avant d’en rouvrir un autre.';
+  const newer = sessions.some((x) => x.id !== id && (x.date > ses.date || (x.date === ses.date && x.createdAt > ses.createdAt)));
+  if (newer) return 'Un inventaire plus récent a été démarré : celui-ci ne peut plus être rouvert.';
+  return null;
+}

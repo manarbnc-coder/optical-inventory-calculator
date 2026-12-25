@@ -164,6 +164,25 @@ await step('Inventaire 2 : vente sur B pendant l’inventaire, clôture sur A ET
   }
 });
 
+await step('Réouverture sur A : B voit l’inventaire rouvert, vend pendant la réouverture, nouvelle clôture → même stock partout', async () => {
+  const s2 = await ev(A, `(async () => (await (await import('./js/store.js')).listSessions()).find((x) => x.title === 'Inv 2').id)()`);
+  const pid = await ev(A, `(async () => 'grp:' + (await (await import('./js/store.js')).listBrands()).find((b) => b.name === 'Gucci').id + ':Femme:Médical')()`);
+  await shop(A, `await s.reopenInventory(${JSON.stringify(s2)});`);
+  await syncNow(A); await syncNow(B);
+  const onB = await shop(B, 'return (await s.openInventory())?.id || null;');
+  assert.equal(onB, s2, 'B voit l’inventaire rouvert');
+  const again = await shop(B, `try { await s.reopenInventory(${JSON.stringify(s2)}); return 'ok'; } catch (e) { return e.message; }`);
+  assert.match(again, /déjà en cours/);
+  await shop(B, `await s.recordMovement({ productId: ${JSON.stringify(pid)}, reason: 'sale', qty: 2, afterCount: true });`);
+  await syncNow(B); await syncNow(A);
+  await shop(A, `await s.applyInventory(${JSON.stringify(s2)});`);
+  await syncNow(A); await syncNow(B);
+  for (const d of [A, B]) {
+    assert.equal(await stockOf(d, pid), 9 - 1 - 2, `${d.name} : compté 9 − 1 − 2 vendues après le comptage`);
+    assert.equal(await shop(d, `return (await s.listMovements()).filter((m) => m.id.startsWith('inv:')).length;`), 1, `${d.name} : toujours une seule ligne`);
+  }
+});
+
 await step('Aucune erreur JavaScript', async () => {
   assert.deepEqual(errors, []);
 });

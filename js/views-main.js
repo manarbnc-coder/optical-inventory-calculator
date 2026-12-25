@@ -1,5 +1,7 @@
 // Home, new inventory, history and calculator screens.
 import * as store from './store.js';
+import * as shop from './shop.js';
+import { reopenProblem } from './inventory-stock.js';
 import { summarize, statusMap } from './calc.js';
 import {
   fill,
@@ -156,7 +158,9 @@ export async function sessionView(id) {
   return h('section', {},
     h('a', { class: 'back', href: '#/history' }, '‹ Historique'),
     h('h1', {}, ses.title),
-    h('p', { class: 'muted' }, `${fmtDate(ses.date)} · ${ses.status === 'open' ? 'Inventaire EN COURS' : 'Inventaire clôturé (lecture seule)'}`),
+    h('p', { class: 'muted' }, `${fmtDate(ses.date)} · ${ses.status === 'open' ? (ses.reopens?.length ? 'Inventaire ROUVERT, en cours' : 'Inventaire EN COURS') : 'Inventaire clôturé (lecture seule)'}`),
+    datesLine(ses),
+    ses.status === 'closed' ? reopenCard(ses, await store.listSessions()) : null,
     notDone.length ? h('div', { class: 'card warn-card' },
       h('b', {}, `Incomplet : ${notDone.length} emplacement(s) non terminé(s) — non inclus dans les totaux.`)) : null,
     h('div', { class: 'card' },
@@ -172,6 +176,42 @@ export async function sessionView(id) {
     ses.status === 'open' ? h('div', { class: 'card' }, h('button', {
       class: 'btn', id: 'close-session', onclick: safe(async () => { if (await closeInventory(ses)) go('#/history'); }),
     }, 'Clôturer cet inventaire')) : null);
+}
+
+const when = (t) => new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+/** Dates : première clôture (conservée), réouvertures, dernière clôture. */
+function datesLine(ses) {
+  const parts = [];
+  if (ses.closedAt) parts.push(`Clôturé le ${when(ses.closedAt)}`);
+  for (const t of ses.reopens || []) parts.push(`rouvert le ${when(t)}`);
+  if (ses.reopens?.length && ses.lastClosedAt && ses.lastClosedAt > ses.reopens[ses.reopens.length - 1]) parts.push(`clôturé de nouveau le ${when(ses.lastClosedAt)}`);
+  return parts.length ? h('p', { class: 'small muted', id: 'ses-dates' }, parts.join(' · ')) : null;
+}
+
+/** « Rouvrir l'inventaire » : seulement le plus récent, sans inventaire en cours ni plus récent. */
+function reopenCard(ses, sessions) {
+  const problem = reopenProblem(sessions, ses.id);
+  if (problem) return h('p', { class: 'small muted', id: 'reopen-why' }, `Rouvrir : impossible. ${problem}`);
+  return h('div', { class: 'card', id: 'reopen-card' },
+    h('h3', {}, 'Corriger cet inventaire'),
+    h('p', { class: 'small' }, 'Vous pouvez le rouvrir pour ajouter, corriger ou supprimer des lignes, puis le clôturer de nouveau.'),
+    h('button', {
+      class: 'btn', id: 'reopen-session', onclick: safe(async () => {
+        const ok = await confirmDialog({
+          title: 'Rouvrir cet inventaire ?',
+          message: [
+            `« ${ses.title} » repassera « en cours ». Toutes ses lignes sont conservées.`,
+            'Le stock ne change pas maintenant : à la nouvelle clôture, seule la différence de comptage sera appliquée. Les ventes faites entre-temps restent comptées.',
+            'Une fois un nouvel inventaire démarré, celui-ci ne pourra plus être rouvert.',
+          ],
+          okText: 'Rouvrir l’inventaire',
+        });
+        if (!ok) return;
+        await shop.reopenInventory(ses.id);
+        toast('Inventaire rouvert');
+        go('#/count');
+      }),
+    }, 'Rouvrir l’inventaire'));
 }
 
 // ---------------------------------------------------------------- calculator

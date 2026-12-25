@@ -149,6 +149,15 @@ Your request: when an inventory is closed, its counted quantities must become th
 | 85 | **"Nouvel inventaire" while one is open**: first "Clôturer l'inventaire en cours" (comparison), then back to the form. | Closing now updates the stock, so it must go through the comparison screen. |
 | 86 | No server change: new optional fields only, and the existing movement reasons (`opening`, `adjustment`) so v1.6 devices still accept the records. | Safe update; no SQL needed for this step. |
 
+## OptiStock — reopen an inventory (same branch, v1.7.0, step 2 of the update)
+
+| # | Decision | Why |
+|---|---|---|
+| 87 | **"Rouvrir l'inventaire"** on the inventory's page, after a confirmation message. Only the **most recent** inventory, only when **no inventory is open**, and never once a **newer inventory has been started** (the reason is shown instead of the button). | Your answers 7 and 8. |
+| 88 | **Nothing is deleted on reopening**: lines, locations and progress stay. The **first closing date (`closedAt`) is kept**; each reopening is dated (`reopens`), and the last close is `lastClosedAt`. The page shows "Clôturé le … · rouvert le … · clôturé de nouveau le …". | Keep the history and the original closing information. |
+| 89 | While reopened, the normal inventory screens work again: add, correct, delete lines, reopen a location. The "déjà compté ?" question applies to sales and entries again. | Same rules as any open inventory; no second editing system. |
+| 90 | **The stock does not change when reopening.** At the new close, the same correction line is **recalculated** (counted − what the count had seen at the FIRST close). Sales made between the two closes and during the reopen stay counted. | Answer to "what happens to the stock after a reopen": no duplicates, nothing overwritten. Tested on one and two devices. |
+
 ## Verified by tests
 
 Calculations:

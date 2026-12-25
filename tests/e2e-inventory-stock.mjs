@@ -201,6 +201,85 @@ await step('Aucun doublon : recalculer la clôture ne change rien ; un 2e report
   assert.equal(new Set(ids2).size, ids2.length);
 });
 
+let closed2;
+await step('Rouvrir : refusé pour l’inventaire 1 (un plus récent existe), proposé pour l’inventaire 2', async () => {
+  await goto(`#/history/${ids.s1}`);
+  assert.equal(await page.locator('#reopen-session').count(), 0);
+  assert.match(await text('#reopen-why'), /plus récent/);
+  const err = await ev(`(async () => { try { await (await import('./js/shop.js')).reopenInventory(${JSON.stringify(ids.s1)}); return 'ok'; } catch (e) { return e.message; } })()`);
+  assert.match(err, /plus récent/);
+  closed2 = await ev(`(async () => (await (await import('./js/store.js')).getSessionData(${JSON.stringify(ids.s2)})).session)()`);
+  await goto(`#/history/${ids.s2}`);
+  await page.waitForSelector('#reopen-card');
+  await page.click('#reopen-session');
+  await page.waitForSelector('dialog[open]');
+  assert.match(await page.locator('dialog[open]').textContent(), /Toutes ses lignes sont conservées/);
+  await page.locator('dialog[open] .row.end .btn').last().click();
+  await page.waitForSelector('.tiles');
+  const s2 = await ev(`(async () => (await (await import('./js/store.js')).getSessionData(${JSON.stringify(ids.s2)})).session)()`);
+  assert.equal(s2.status, 'open');
+  assert.equal(s2.closedAt, closed2.closedAt, 'date de première clôture conservée');
+  assert.equal(s2.reopens.length, 1);
+  assert.equal(await stockOf(ids.rb1), 8, 'le stock ne change pas à la réouverture');
+});
+
+await step('Inventaire rouvert : lignes conservées, vente avec la question, emplacement rouvert et corrigé (Ray-Ban 9 → 12, Gucci +1)', async () => {
+  const n = await ev(`(async () => (await (await import('./js/store.js')).getSessionData(${JSON.stringify(ids.s2)})).entries.length)()`);
+  assert.equal(n, 2, 'les lignes comptées sont toujours là');
+  await goto(`#/stock/out/${encodeURIComponent(ids.rb1)}?reason=sale`);
+  await page.check('#out-counted-yes');
+  await page.fill('#out-qty', '1');
+  await page.click('#out-save');
+  await page.waitForSelector('#p-stock');
+  assert.equal(await text('#p-stock'), '7');
+  await ev(`(async () => {
+    const st = await import('./js/store.js');
+    const s = ${JSON.stringify(ids)};
+    await st.reopenLocation(s.s2, s.l1);
+    const d = await st.getSessionData(s.s2);
+    const rbLine = d.entries.find((e) => e.locationId === s.l1 && e.brandId === s.rb);
+    await st.updateEntry(rbLine.id, { ...rbLine, qty: 12 });                      // corriger une quantité
+    await st.addEntry({ sessionId: s.s2, locationId: s.l1, brandId: s.gu, target: 'Femme', type: 'Solaire', qty: 1 });   // ajouter
+    const wrong = await st.addEntry({ sessionId: s.s2, locationId: s.l1, brandId: s.ok, target: 'Homme', type: 'Médical', qty: 5 });
+    const wrongId = wrong?.id || (await st.getSessionData(s.s2)).entries.find((e) => e.brandId === s.ok).id;
+    await st.deleteEntry(wrongId);                                                  // supprimer une ligne fausse
+    await st.finishLocation(s.s2, s.l1);
+  })()`);
+});
+
+await step('Nouvelle clôture : seule la différence s’applique, les ventes restent, une seule ligne de correction', async () => {
+  const lines = await ev(`(async () => (await (await import('./js/store.js')).getSessionData(${JSON.stringify(ids.s2)})).entries.map((e) => e.qty).sort((a, b) => a - b))()`);
+  assert.deepEqual(lines, [1, 7, 12], 'corrigée, ajoutée, la ligne fausse supprimée');
+  await goto('#/');
+  await page.click('text=Clôturer l’inventaire');
+  await page.waitForSelector('#close-table');
+  // Ray-Ban : compté 12, 1 vendue après comptage + 1 vendue pendant la réouverture → 10 (affiché 7)
+  assert.deepEqual(await rowOf('Ray-Ban'), ['12', '7', '10', '+3']);
+  assert.deepEqual(await rowOf('Gucci'), ['8', '7', '8', '+1']);
+  await page.click('#close-confirm');
+  await page.waitForSelector('#stock-list [data-product]');
+  assert.equal(await stockOf(ids.rb1), 10);
+  assert.equal(await stockOf(ids.gu1), 8);
+  const inv = await ev(`(async () => (await (await import('./js/shop.js')).listMovements()).filter((m) => m.id.startsWith('inv:${ids.s2}:')).map((m) => [m.productId, m.qty]))()`);
+  assert.deepEqual(inv.sort(), [[ids.gu1, 1], [ids.rb1, 4]].sort());
+  const s2 = await ev(`(async () => (await (await import('./js/store.js')).getSessionData(${JSON.stringify(ids.s2)})).session)()`);
+  assert.equal(s2.status, 'closed');
+  assert.equal(s2.closedAt, closed2.closedAt);
+  assert.ok(s2.lastClosedAt > s2.reopens[0]);
+  await goto(`#/history/${ids.s2}`);
+  assert.match(await text('#ses-dates'), /Clôturé le .* · rouvert le .* · clôturé de nouveau le/);
+  // Recalculer encore : aucun écart, rien à ajouter
+  const diffs = await ev(`(async () => (await (await import('./js/shop.js')).previewInventory(${JSON.stringify(ids.s2)})).plan.rows.map((r) => r.diff))()`);
+  assert.ok(diffs.every((d) => d === 0), `écarts ${diffs}`);
+});
+
+await step('Un nouvel inventaire démarré : l’inventaire 2 ne peut plus être rouvert', async () => {
+  await ev(`(async () => (await import('./js/store.js')).startSession({ title: 'Inventaire 3', date: '2026-12-28' }))()`);
+  await goto(`#/history/${ids.s2}`);
+  assert.equal(await page.locator('#reopen-session').count(), 0);
+  assert.match(await text('#reopen-why'), /en cours|plus récent/);
+});
+
 await step('Inventaire 1 intact (lignes, emplacements, date de clôture) ; les références sont cachées', async () => {
   const now = JSON.parse(await snapshot(ids.s1));
   const before = JSON.parse(snap1);

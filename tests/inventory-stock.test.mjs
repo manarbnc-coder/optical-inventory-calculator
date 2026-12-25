@@ -136,3 +136,30 @@ test('inventaire à reporter dans le stock : le dernier clôturé, s’il n’y 
   assert.equal(pendingInventory([a, b], {}, new Set(['b'])), null, 'déjà des lignes de stock (ex. après une restauration)');
   assert.equal(countedGroups(s1, e1, p1).get(A).qty, 10);
 });
+
+test('rouvrir : seulement le plus récent, clôturé, sans inventaire en cours ni plus récent', async () => {
+  const { reopenProblem } = await import('../js/inventory-stock.js');
+  const a = ses('a', { date: '2026-01-01' }), b = ses('b', { date: '2026-06-01' });
+  assert.equal(reopenProblem([a, b], 'b'), null);
+  assert.match(reopenProblem([a, b], 'a'), /plus récent/);
+  assert.match(reopenProblem([a, { ...b, status: 'open' }], 'a'), /en cours/);
+  assert.match(reopenProblem([{ ...b, status: 'open' }], 'b'), /déjà en cours/);
+  assert.match(reopenProblem([a], 'x'), /introuvable/);
+  const c = ses('c', { date: '2026-06-01', createdAt: 5 }); // même date, démarré après b
+  assert.match(reopenProblem([b, c], 'b'), /plus récent/);
+});
+
+test('réouverture puis nouvelle clôture : la date de première clôture garde les ventes intermédiaires hors du comptage', () => {
+  // Inventaire 1 = stock de départ 10. Vente de 2 après la clôture. Réouverture : vente de 1 « déjà comptée »,
+  // comptage corrigé 10 → 11. Nouvelle clôture (closedAt d'origine).
+  const s = ses('s1', { closedAt: 1000, status: 'open', reopens: [3000] });
+  const prior = [{ id: correctionId('s1', A, true), productId: A, qty: 10, reason: 'opening', sessionId: 's1', createdAt: 1000 },
+    { id: 'v1', productId: A, qty: -2, reason: 'sale', createdAt: 2000 },
+    { id: 'v2', productId: A, qty: -1, reason: 'sale', duringSession: 's1', afterCount: true, createdAt: 3500 }];
+  const e = [entry('s1', 'L1', 'rb', 'Homme', 'Médical', 11)];
+  const plan = inventoryPlan({ session: s, entries: e, progress: done('s1', 'L1'), brands, products: [], movements: prior, opening: true, closedAt: 1000, now: 4000 });
+  assert.deepEqual(plan.put.map((m) => [m.id, m.qty]), [[correctionId('s1', A, true), 11]], 'même ligne, recalculée');
+  const st = apply({ movements: prior, products: [] }, plan);
+  assert.equal(stockOf(st.movements, A), 11 - 2 - 1);
+  assert.equal(st.movements.length, 3, 'aucune ligne ajoutée');
+});

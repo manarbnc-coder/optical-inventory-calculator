@@ -20,6 +20,7 @@ Size: about 200 KB of source code. There are **no runtime dependencies and no bu
 - While an inventory is open, each entry or sale asks whether its location was already counted.
 - Products not found during the inventory keep their stock, marked "non trouvé" (button "Retrouvé").
 - An inventory closed with an older version is offered once on the Stock page ("Mettre à jour le stock").
+- The most recent closed inventory can be reopened ("Rouvrir l'inventaire") to add, correct or delete lines, then closed again; only the difference reaches the stock. Not possible once a newer inventory has started.
 
 ## 1. Project structure
 

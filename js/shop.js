@@ -7,7 +7,7 @@ import {
   CATEGORIES, PAY_METHODS, TYPE_TO_CATEGORY, groupProductId, ORDER_STATUSES, MOVE_REASONS, stockLevels, openingStock, splitMovements,
   orderBalance, orderTotal, displayNumbers, saleMoveId, cancelMoveId, checkDirectSale, nextOrderNumber, checkShopRecord, isMoney,
 } from './shop-rules.js';
-import { inventoryPlan, pendingInventory, notFoundLeft, appliedSessions } from './inventory-stock.js';
+import { inventoryPlan, pendingInventory, notFoundLeft, appliedSessions, reopenProblem } from './inventory-stock.js';
 
 const getAll = (store, index, key) => req(index ? store.index(index).getAll(key) : store.getAll());
 const todayIso = () => {
@@ -183,6 +183,24 @@ async function planIn(s, sessionId, { closing }) {
   const closedAt = session.closedAt || (closing ? now : session.createdAt);
   const plan = inventoryPlan({ session, entries, progress, brands: new Map(brands.map((b) => [b.id, b])), products, movements, opening, closedAt, now });
   return { session, settings, plan, opening, now };
+}
+
+/**
+ * Rouvre le dernier inventaire clôturé. Rien n'est supprimé : les lignes restent, la date de première
+ * clôture (closedAt) est conservée, chaque réouverture est datée (reopens). Le stock ne change qu'à la
+ * nouvelle clôture, où la correction est recalculée (jamais ajoutée).
+ */
+export async function reopenInventory(sessionId) {
+  return tx(['sessions'], 'readwrite', async (s) => {
+    const sessions = await getAll(s.sessions);
+    const problem = reopenProblem(sessions, sessionId);
+    if (problem) throw new UserError(problem);
+    const ses = sessions.find((x) => x.id === sessionId);
+    const now = Date.now();
+    const upd = { ...ses, status: 'open', reopens: [...(Array.isArray(ses.reopens) ? ses.reopens : []), now], reopenedAt: now };
+    s.sessions.put(upd);
+    return upd;
+  });
 }
 
 /** État : inventaire en cours, et dernier inventaire clôturé pas encore passé dans le stock (anciennes versions). */
