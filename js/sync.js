@@ -270,6 +270,24 @@ export async function relogin(session) {
 }
 
 /** Déconnexion : retire les données du magasin de cet appareil (elles restent en ligne). */
+/**
+ * Le magasin de cet appareil n'existe plus en ligne (compte supprimé dans Supabase) : on détache l'appareil
+ * de cet ancien compte SANS effacer ses données. L'appareil redevient « non connecté » avec toutes ses données ;
+ * « Créer un compte » les déplace ensuite dans le nouveau magasin. Refusé si l'appareil n'attend pas une reconnexion.
+ */
+export async function forgetDeadAccount() {
+  if (!account?.needsLogin) throw new cloud.CloudError('Cet appareil n’attend pas de reconnexion.');
+  clearTimeout(timer);
+  if (running) await running.catch(() => {});
+  setRecording(false);
+  await tx(['meta', 'outbox'], 'readwrite', async (s) => {
+    s.outbox.clear(); // tout sera de nouveau marqué pour l'envoi au prochain magasin (aucune donnée n'est touchée)
+    for (const k of ['syncCursor', 'lastSync', 'account']) s.meta.delete(k);
+  }, { record: false });
+  account = null;
+  setStatus({ state: 'off', pending: 0, lastSync: null, message: '' });
+}
+
 export async function logout() {
   clearTimeout(timer);
   if (running) await running;

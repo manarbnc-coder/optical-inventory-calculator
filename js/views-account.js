@@ -31,7 +31,15 @@ async function localHasData() {
 async function finishLogin(session) {
   const st = await cloud.myStore(session.accessToken);
   if (!st) throw new cloud.CloudError('Ce compte n’a pas de magasin.');
-  const cur = sync.getAccount();
+  let cur = sync.getAccount();
+  // Même nom + même ville mais autre magasin : l'ancien magasin a été supprimé en ligne (un nom + une ville =
+  // un seul magasin) et recréé. L'appareil se détache de l'ancien compte SANS effacer ses données, puis la
+  // connexion continue avec les protections habituelles (sauvegarde + REMPLACER si le magasin a des données).
+  const sameName = (a, b) => cleanStorePart(a).toLocaleLowerCase('fr') === cleanStorePart(b).toLocaleLowerCase('fr');
+  if (cur && cur.storeId !== st.id && cur.needsLogin && sameName(cur.name, st.name) && sameName(cur.city, st.city)) {
+    await sync.forgetDeadAccount();
+    cur = null;
+  }
   if (cur) {
     if (cur.storeId !== st.id) throw new cloud.CloudError(`Cet appareil est relié au magasin ${storeLabel(cur)}. Déconnectez-vous d’abord.`);
     await sync.relogin(session);
@@ -137,11 +145,36 @@ async function linkedView(acc) {
       logoutBtn));
 }
 
+/** Le magasin n'existe plus en ligne : proposer de détacher l'appareil en gardant ses données. */
+function deadShopBlock(acc) {
+  return h('div', { id: 'dead-shop' },
+    h('p', {}, h('b', {}, `Le magasin ${storeLabel(acc)} n’existe plus en ligne`), ' (compte supprimé). Les données de cet appareil sont intactes.'),
+    h('p', { class: 'small' }, 'Vous pouvez créer un nouveau compte : les données de cet appareil y seront déplacées. Rien n’est effacé.'),
+    h('button', {
+      class: 'btn primary', type: 'button', id: 'dead-shop-continue', onclick: safe(async () => {
+        if (await cloud.loginEmail(acc.name, acc.city)) throw new cloud.CloudError('Ce magasin existe encore en ligne : reconnectez-vous avec son mot de passe.');
+        const ok = await confirmDialog({
+          title: 'Détacher cet appareil de l’ancien compte ?',
+          message: [`Le magasin ${storeLabel(acc)} a été supprimé en ligne.`,
+            'Cet appareil garde TOUTES ses données (inventaires, stock, clients, commandes). Vous pourrez ensuite « Créer un compte » : ces données seront déplacées dans le nouveau magasin.'],
+          okText: 'Continuer',
+        });
+        if (!ok) return;
+        await sync.forgetDeadAccount();
+        toast('Données gardées sur cet appareil. Créez maintenant le nouveau compte.');
+        go('#/account/signup');
+      }),
+    }, 'Créer un nouveau compte avec les données de cet appareil'));
+}
+
 function reloginCard(acc) {
   const key = h('input', { type: 'password', id: 'relogin-key', autocomplete: 'current-password' });
   const e = errEl();
   const btn = h('button', { type: 'submit', class: 'btn primary' }, 'Se reconnecter');
-  return h('div', { class: 'card warn' },
+  const dead = h('div', {});
+  // Vérifie (sans mot de passe) si le magasin existe encore en ligne.
+  cloud.loginEmail(acc.name, acc.city).then((email) => { if (!email && dead.isConnected !== false) fill(dead, deadShopBlock(acc)); }).catch(() => {});
+  return h('div', { class: 'card warn' }, dead,
     h('h3', {}, 'Reconnexion nécessaire'),
     h('p', { class: 'small' }, 'La connexion a expiré (ou le mot de passe a été changé). Vos changements restent sur cet appareil et seront envoyés après la reconnexion.'),
     h('form', { novalidate: true, onsubmit: safe(async (ev) => {
@@ -150,7 +183,7 @@ function reloginCard(acc) {
       busy(btn, true);
       try {
         const email = await cloud.loginEmail(acc.name, acc.city);
-        if (!email) throw new cloud.CloudError('Ce magasin n’existe plus en ligne.');
+        if (!email) { fill(dead, deadShopBlock(acc)); throw new cloud.CloudError('Ce magasin n’existe plus en ligne. Utilisez « Créer un nouveau compte avec les données de cet appareil ».'); }
         await finishLogin(await cloud.signIn(email, key.value));
       } finally { busy(btn, false); }
     }) }, field('Mot de passe du magasin', key, e), btn));
