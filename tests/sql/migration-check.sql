@@ -20,6 +20,7 @@ do $$ begin
     raise exception 'FAIL prescriptions accepted by the server';
   exception when check_violation then null; end;
   insert into public.records (store_id, kind, id, data) values ('33333333-3333-3333-3333-333333333333', 'tasks', 't1', '{"id":"t1"}');
-  raise notice 'PASS new shop types and tasks (v1.8) accepted; prescriptions refused by the server';
+  insert into public.records (store_id, kind, id, data) values ('33333333-3333-3333-3333-333333333333', 'glasses', 'g1', '{"id":"g1"}');
+  raise notice 'PASS new shop types, tasks (v1.8) and glasses references (v1.9) accepted; prescriptions refused by the server';
 end $$;
 reset role;

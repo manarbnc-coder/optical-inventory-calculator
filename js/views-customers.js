@@ -3,7 +3,9 @@ import * as shop from './shop.js';
 import * as store from './store.js';
 import { formatMoney } from './shop-rules.js';
 import { t } from './i18n.js';
-import { h, fill, fmtDate, safe, toast, confirmDialog, go } from './ui.js';
+import { h, fill, fmtDate, safe, toast, confirmDialog, go, today } from './ui.js';
+import { FULL_SHOP } from './features.js';
+import { STATUS_LABELS, orderDescription } from './dashboard-rules.js';
 
 const field = (label, input, hint) => h('label', { class: 'field' }, h('span', {}, label), input, hint ? h('small', { class: 'muted' }, hint) : null);
 export const statusBadge = (s) => h('span', { class: `badge order-${s}` }, t(`status.${s}`));
@@ -65,6 +67,7 @@ export async function customerFormView(id) {
 export async function customerView(id) {
   const data = await shop.getCustomer(id);
   if (!data) return h('section', {}, h('h1', {}, 'Client introuvable'), h('a', { class: 'btn', href: '#/clients' }, 'Clients'));
+  if (!FULL_SHOP) return simpleCustomerView(data);
   const { customer: c, orders, prescriptions } = data;
   const rxDevice = await shop.isPrescriptionDevice();
   const due = orders.reduce((a, o) => a + Math.max(0, o.balance.due), 0);
@@ -164,3 +167,79 @@ export async function prescriptionFormView(customerId, rxId) {
 }
 
 export { store };
+
+// ---------------------------------------------------------------- version simple (v1.9) : sans prix, sans ordonnances
+function simpleCustomerView({ customer: c, orders, glasses }) {
+  const glRow = (g) => h('a', { class: 'list-row link-row', href: `#/clients/${c.id}/glasses/${g.id}`, 'data-glasses': g.id },
+    h('span', { class: 'grow' }, h('b', {}, [g.brand, g.ref].filter(Boolean).join(' · ')), h('br'),
+      h('small', { class: 'muted' }, fmtDate(g.date), g.note ? ` · ${g.note}` : '',
+        g.orderId ? ` · commande ${orders.find((o) => o.id === g.orderId)?.number || ''}` : '')),
+    h('span', { class: 'chev' }, '›'));
+  return h('section', {},
+    h('a', { class: 'back', href: '#/clients' }, '‹ Clients'),
+    h('h1', { id: 'c-title' }, c.name, c.archived ? ' (archivé)' : ''),
+    h('div', { class: 'card' },
+      h('p', {}, c.phone ? h('a', { href: `tel:${c.phone.replace(/[^\d+]/g, '')}`, id: 'c-phone-link' }, c.phone) : 'Pas de téléphone'),
+      c.address ? h('p', {}, c.address) : null,
+      c.birthDate ? h('p', { class: 'muted' }, `Né(e) le ${fmtDate(c.birthDate)}`) : null,
+      h('p', { class: 'muted small' }, `Client depuis le ${new Date(c.createdAt).toLocaleDateString('fr-FR')}`),
+      h('div', { class: 'row wrap' },
+        h('a', { class: 'btn primary', href: `#/sales/new/custom?customer=${c.id}`, id: 'c-new-order' }, '+ Commande'),
+        h('a', { class: 'btn', href: `#/clients/edit/${c.id}`, id: 'c-edit' }, 'Modifier'))),
+    h('div', { class: 'card', id: 'gl-card' }, h('h3', {}, 'Références de lunettes'),
+      glasses.length ? glasses.map(glRow) : h('p', { class: 'muted' }, 'Aucune référence enregistrée.'),
+      h('a', { class: 'btn', href: `#/clients/${c.id}/glasses/new`, id: 'gl-new' }, '+ Ajouter une référence')),
+    h('div', { class: 'card', id: 'c-orders' }, h('h3', {}, 'Commandes'),
+      orders.length ? orders.map((o) => h('a', { class: 'list-row link-row', href: `#/sales/${o.id}`, 'data-order': o.id },
+        h('span', { class: 'grow' }, h('b', {}, o.number), ` · ${orderDescription(o)}`, h('br'), h('small', { class: 'muted' }, fmtDate(o.date))),
+        h('span', { class: `badge order-${o.status}` }, STATUS_LABELS[o.status] || o.status)))
+        : h('p', { class: 'muted' }, 'Aucune commande pour l’instant.')),
+    h('div', { class: 'card' },
+      h('button', {
+        class: 'btn', id: 'c-archive', onclick: safe(async () => {
+          if (!c.archived && !(await confirmDialog({ title: 'Archiver ce client ?', message: 'Il sera caché des listes. Ses commandes et ses références de lunettes sont conservées. Vous pourrez le réactiver.', okText: 'Archiver' }))) return;
+          await shop.setCustomerArchived(c.id, !c.archived);
+          toast(c.archived ? 'Client réactivé' : 'Client archivé');
+          go(`#/clients/${c.id}`);
+        }),
+      }, c.archived ? 'Réactiver ce client' : 'Archiver ce client')));
+}
+
+/** Ajouter ou corriger une référence de lunettes : marque (liste) + texte libre, date, remarque, commande liée. */
+export async function glassesFormView(customerId, glassesId) {
+  const data = await shop.getCustomer(customerId);
+  if (!data) return h('section', {}, h('h1', {}, 'Client introuvable'));
+  const cur = glassesId ? data.glasses.find((g) => g.id === glassesId) : null;
+  if (glassesId && !cur) return h('section', {}, h('h1', {}, 'Référence introuvable'), h('a', { class: 'btn', href: `#/clients/${customerId}` }, 'Retour au client'));
+  const brands = (await store.listBrands()).filter((b) => !b.archived || b.id === cur?.brandId).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const brand = h('select', { id: 'gl-brand' }, h('option', { value: '' }, '— Sans marque / autre —'),
+    brands.map((b) => h('option', { value: b.id, selected: b.id === cur?.brandId }, b.name)));
+  const ref = h('input', { type: 'text', id: 'gl-ref', maxlength: 250, value: cur?.ref || '', placeholder: 'ex. RB5154 2000 51□21 noir', autocomplete: 'off' });
+  const date = h('input', { type: 'date', id: 'gl-date', value: cur?.date || today() });
+  const note = h('input', { type: 'text', id: 'gl-note', maxlength: 800, value: cur?.note || '', placeholder: 'ex. verres progressifs, monture choisie' });
+  const order = h('select', { id: 'gl-order' }, h('option', { value: '' }, '— Aucune —'),
+    data.orders.map((o) => h('option', { value: o.id, selected: o.id === cur?.orderId }, `${o.number} · ${fmtDate(o.date)} · ${orderDescription(o).slice(0, 40)}`)));
+  const back = `#/clients/${customerId}`;
+  return h('section', {},
+    h('a', { class: 'back', href: back }, `‹ ${data.customer.name}`),
+    h('h1', {}, cur ? 'Corriger la référence' : 'Nouvelle référence de lunettes'),
+    h('form', {
+      class: 'card', novalidate: true, onsubmit: safe(async (e) => {
+        e.preventDefault();
+        const d = { brandId: brand.value || null, ref: ref.value, date: date.value, note: note.value, orderId: order.value || null };
+        if (cur) await shop.updateGlasses(cur.id, d); else await shop.addGlasses(customerId, d);
+        toast('Référence enregistrée');
+        go(back);
+      }),
+    }, field('Marque', brand), field('Référence (modèle, couleur, taille) *', ref), field('Date', date), field('Remarque (facultatif)', note),
+    field('Commande liée (facultatif)', order, data.orders.length ? null : 'Ce client n’a pas encore de commande.'),
+    h('button', { class: 'btn primary', type: 'submit', id: 'gl-save' }, 'Enregistrer')),
+    cur ? h('div', { class: 'card' }, h('button', {
+      class: 'btn danger-text', id: 'gl-delete', onclick: safe(async () => {
+        if (!(await confirmDialog({ title: 'Supprimer cette référence ?', message: `« ${[cur.brand, cur.ref].filter(Boolean).join(' · ')} » sera supprimée sur tous les appareils du magasin.`, okText: 'Supprimer', danger: true }))) return;
+        await shop.deleteGlasses(cur.id);
+        toast('Référence supprimée');
+        go(back);
+      }),
+    }, 'Supprimer cette référence')) : null);
+}

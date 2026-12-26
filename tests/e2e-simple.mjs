@@ -67,11 +67,13 @@ await step('Menu : Accueil, Stock, Inventaire, Commandes (v1.8), Clients, Plus ;
   assert.equal(await page.locator('#tabs a.active').getAttribute('data-tab'), 'home');
 });
 
-await step('Clients et ventes avec prix : « en cours de mise à jour » ; Commandes simples ouvertes (v1.8) ; données conservées', async () => {
-  await ev(`(async () => (await import('./js/shop.js')).addCustomer({ name: 'Client gardé' }))()`);
+await step('Ventes avec prix et ordonnances : « en cours de mise à jour » ; Commandes (v1.8) et Clients (v1.9) ouverts ; données conservées', async () => {
+  const cid = await ev(`(async () => (await (await import('./js/shop.js')).addCustomer({ name: 'Client gardé' })).id)()`);
   await goto('#/sales');
   await page.waitForSelector('#order-new');
-  for (const hsh of ['#/sales/new/direct', '#/clients', '#/clients/new']) {
+  await goto('#/clients');
+  await page.waitForSelector('#cust-list');
+  for (const hsh of ['#/sales/new/direct', `#/clients/${cid}/rx/new`]) {
     await goto(hsh);
     await page.waitForSelector('#under-update');
     assert.match(await text('#under-update'), /en cours de mise à jour/);

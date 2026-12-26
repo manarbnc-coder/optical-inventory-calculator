@@ -165,21 +165,23 @@ export async function simpleOrdersView(query = {}) {
     h('p', { class: 'muted small' }, 'Les ventes en magasin se font depuis le Stock (bouton « Vente » d’un produit).'));
 }
 
-export async function simpleOrderNewView() {
-  const name = h('input', { type: 'text', id: 'so-name', maxlength: 120, autocomplete: 'off' });
-  const phone = h('input', { type: 'tel', id: 'so-phone', maxlength: 30, inputmode: 'tel', autocomplete: 'off' });
+export async function simpleOrderNewView(query = {}) {
+  // Depuis la fiche d'un client (v1.9) : le client est déjà choisi.
+  const known = query.customer ? (await shop.getCustomer(query.customer))?.customer : null;
+  const name = h('input', { type: 'text', id: 'so-name', maxlength: 120, autocomplete: 'off', value: known?.name || '', readonly: !!known });
+  const phone = h('input', { type: 'tel', id: 'so-phone', maxlength: 30, inputmode: 'tel', autocomplete: 'off', value: known?.phone || '', readonly: !!known });
   const desc = h('textarea', { id: 'so-desc', rows: 3, maxlength: 1000, placeholder: 'ex. Monture Ray-Ban RB5154 + verres progressifs' });
   const date = h('input', { type: 'date', id: 'so-date', value: today() });
   const due = h('input', { type: 'date', id: 'so-due' });
   return h('section', {},
-    h('a', { class: 'back', href: '#/sales' }, '‹ Commandes'),
+    h('a', { class: 'back', href: known ? `#/clients/${known.id}` : '#/sales' }, known ? `‹ ${known.name}` : '‹ Commandes'),
     h('h1', {}, 'Nouvelle commande'),
     h('form', {
       class: 'card', novalidate: true, onsubmit: safe(async (e) => {
         e.preventDefault();
-        const o = await shop.addSimpleOrder({ customerName: name.value, phone: phone.value, description: desc.value, date: date.value, expectedDate: due.value });
+        const o = await shop.addSimpleOrder({ customerId: known?.id || null, customerName: name.value, phone: phone.value, description: desc.value, date: date.value, expectedDate: due.value });
         toast(`Commande ${o.number} enregistrée`);
-        go('#/dashboard');
+        go(known ? `#/clients/${known.id}` : '#/dashboard');
       }),
     },
     field('Client *', name), field('Téléphone du client', phone), field('Description *', desc),
@@ -193,6 +195,7 @@ export async function simpleOrderView(id) {
   if (!o) return h('section', {}, h('h1', {}, 'Commande introuvable'), h('a', { class: 'btn', href: '#/sales' }, 'Commandes'));
   const c = d.customers.find((x) => x.id === o.customerId);
   const tasks = d.tasks.filter((t) => t.orderId === id);
+  const glasses = (await shop.listGlasses()).filter((g) => g.orderId === id);
   const open = OPEN_ORDER_STATUSES.includes(o.status);
   const due = h('input', { type: 'date', id: 'od-due', value: o.expectedDate || '' });
   const note = h('textarea', { id: 'od-desc', rows: 3, maxlength: 1000 }, o.note || orderDescription(o));
@@ -201,7 +204,7 @@ export async function simpleOrderView(id) {
     h('a', { class: 'back', href: '#/dashboard' }, '‹ Accueil'),
     h('h1', {}, `Commande ${d.numbers.get(o.id) || o.number}`),
     h('div', { class: 'card' },
-      h('p', {}, h('b', { id: 'od-customer' }, c?.name || '—'), c?.phone ? [' · ', h('a', { href: `tel:${c.phone.replace(/\s/g, '')}` }, c.phone)] : null),
+      h('p', {}, c ? h('a', { href: `#/clients/${c.id}`, id: 'od-customer-link' }, h('b', { id: 'od-customer' }, c.name)) : h('b', { id: 'od-customer' }, '—'), c?.phone ? [' · ', h('a', { href: `tel:${c.phone.replace(/\s/g, '')}` }, c.phone)] : null),
       h('p', { class: 'muted small' }, `Commandée le ${fmtDate(o.date)}`),
       h('div', { class: 'row wrap' }, h('span', {}, 'Statut : '), open ? statusSelect(o, reload) : statusBadge(o.status)),
       open ? h('button', { class: 'btn primary', id: 'od-done', onclick: safe(async () => { await shop.setOrderStatus(id, 'delivered'); toast('Commande livrée'); reload(); }) }, 'Marquer comme terminée (livrée)') : null),
@@ -215,6 +218,9 @@ export async function simpleOrderView(id) {
       : h('div', { class: 'card' }, h('p', {}, orderDescription(o))),
     h('div', { class: 'card' }, h('h3', {}, 'Historique du statut'),
       h('ul', { class: 'plain', id: 'od-log' }, (o.statusLog || [{ status: o.status, at: o.updatedAt || o.createdAt }]).map((e) => h('li', {}, `${when(e.at)} · ${STATUS_LABELS[e.status] || e.status}`)))),
+    h('div', { class: 'card', id: 'od-glasses' }, h('h3', {}, 'Références de lunettes'),
+      glasses.length ? h('ul', { class: 'plain' }, glasses.map((g) => h('li', {}, h('a', { href: `#/clients/${g.customerId}/glasses/${g.id}` }, [d.brands.get(g.brandId)?.name, g.ref].filter(Boolean).join(' · '))))) : h('p', { class: 'muted small' }, 'Aucune.'),
+      c ? h('a', { class: 'btn small', href: `#/clients/${c.id}/glasses/new` }, '+ Référence pour ce client') : null),
     h('div', { class: 'card' }, h('h3', {}, 'Tâches liées'),
       tasks.length ? h('ul', { class: 'plain' }, tasks.map((t) => h('li', {}, `${t.done ? '✔ ' : ''}${t.title}`))) : h('p', { class: 'muted small' }, 'Aucune.'),
       h('a', { class: 'btn small', href: `#/tasks/new?order=${encodeURIComponent(id)}`, id: 'od-task' }, '+ Tâche pour cette commande')));

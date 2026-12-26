@@ -181,6 +181,9 @@ export function checkShopRecord(kind, d) {
         && Array.isArray(d.lines) && d.lines.length <= 100
         && d.lines.every((l) => isStr(l.id) && optStr(l.productId, 500) && optStr(l.label, 300) && isInt(l.qty) && l.qty > 0 && l.qty <= 9999 && isMoney(l.unitPrice) && l.unitPrice >= 0)
         && isTime(d.createdAt);
+    case 'glasses':
+      return isStr(d.id) && isStr(d.customerId) && optStr(d.brandId, 500) && isStr(d.ref, 300) && isDate(d.date)
+        && optStr(d.note, 1000) && optStr(d.orderId, 500) && isTime(d.createdAt);
     case 'tasks':
       return isStr(d.id) && isStr(d.title, 200) && optStr(d.note, 1000) && optDate(d.date) && optStr(d.orderId, 500)
         && typeof d.done === 'boolean' && isTime(d.doneAt) && isTime(d.createdAt);

@@ -210,6 +210,12 @@ await step('Tableau de bord (v1.8) : serveur sans le script des tâches → tâc
   await syncNow(B); await syncNow(A);
   assert.equal(await shop(A, `return (await s.getOrder(${JSON.stringify(o)})).order.status;`), 'to_deliver');
   assert.equal(await shop(A, `return (await s.listTasks())[0].done;`), true);
+  // Références de lunettes (v1.9) : ajoutées sur A et sur B hors ligne pour le même client → les deux restent.
+  const cid = await shop(A, `return (await s.getOrder(${JSON.stringify(o)})).order.customerId;`);
+  await shop(A, `await s.addGlasses(${JSON.stringify(cid)}, { ref: 'RB5154 2000 51', orderId: ${JSON.stringify(o)} });`);
+  await shop(B, `await s.addGlasses(${JSON.stringify(cid)}, { ref: 'GG0061S 001' });`);
+  await syncNow(A); await syncNow(B); await syncNow(A);
+  for (const d of [A, B]) assert.deepEqual((await shop(d, `return (await s.listGlasses()).map((g) => g.ref).sort();`)), ['GG0061S 001', 'RB5154 2000 51'], `${d.name} : les deux références`);
   await shop(A, `await s.deleteTask(${JSON.stringify(t)});`);
   await syncNow(A); await syncNow(B);
   assert.equal(await shop(B, `return (await s.listTasks()).length;`), 0, 'suppression reçue par B');

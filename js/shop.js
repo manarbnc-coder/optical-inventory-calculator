@@ -374,7 +374,7 @@ export async function setCustomerArchived(id, archived) {
 }
 
 export async function getCustomer(id) {
-  return tx(['customers', 'orders', 'payments', 'prescriptions'], 'readonly', async (s) => {
+  return tx(['customers', 'orders', 'payments', 'prescriptions', 'glasses', 'brands'], 'readonly', async (s) => {
     const customer = await req(s.customers.get(id));
     if (!customer) return null;
     const nums = displayNumbers(await getAll(s.orders));
@@ -382,7 +382,10 @@ export async function getCustomer(id) {
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
     const payments = await getAll(s.payments);
     const prescriptions = (await getAll(s.prescriptions, 'customer', id)).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
-    return { customer, orders: orders.map((o) => ({ ...o, balance: orderBalance(o, payments) })), prescriptions };
+    const brands = new Map((await getAll(s.brands)).map((b) => [b.id, b]));
+    const glasses = (await getAll(s.glasses, 'customer', id)).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
+      .map((g) => ({ ...g, brand: g.brandId ? brands.get(g.brandId)?.name || '' : '' }));
+    return { customer, orders: orders.map((o) => ({ ...o, balance: orderBalance(o, payments) })), prescriptions, glasses };
   });
 }
 
@@ -647,15 +650,22 @@ export async function saveShopInfo(d) {
  * Un client du même nom (et même téléphone s'il est donné) est réutilisé ; sinon il est créé. Une seule transaction.
  */
 export async function addSimpleOrder(d) {
-  const probe = customerFrom({ name: d.customerName, phone: d.phone }, { id: 'x', createdAt: 0, archived: false });
+  // Client déjà choisi (depuis sa fiche) : on le garde tel quel. Sinon : nom (+ téléphone), réutilisé ou créé.
+  const probe = d.customerId ? null : customerFrom({ name: d.customerName, phone: d.phone }, { id: 'x', createdAt: 0, archived: false });
   const description = text(d.description, 1000, 'Description');
   if (!description) throw new UserError('Décrivez la commande.');
   return tx(['orders', 'customers'], 'readwrite', async (s) => {
-    const all = await getAll(s.customers);
-    const digits = (p) => String(p || '').replace(/\D/g, '').slice(-8);
-    let c = all.find((x) => !x.archived && x.name.toLowerCase() === probe.name.toLowerCase() && (!probe.phone || digits(x.phone) === digits(probe.phone)));
-    if (!c) { c = { ...probe, id: uid(), createdAt: Date.now() }; s.customers.put(c); }
-    else if (probe.phone && !c.phone) { c = { ...c, phone: probe.phone, updatedAt: Date.now() }; s.customers.put(must('customers', c)); }
+    let c;
+    if (d.customerId) {
+      c = await req(s.customers.get(d.customerId));
+      if (!c) throw new UserError('Ce client n’existe plus.');
+    } else {
+      const all = await getAll(s.customers);
+      const digits = (p) => String(p || '').replace(/\D/g, '').slice(-8);
+      c = all.find((x) => !x.archived && x.name.toLowerCase() === probe.name.toLowerCase() && (!probe.phone || digits(x.phone) === digits(probe.phone)));
+      if (!c) { c = { ...probe, id: uid(), createdAt: Date.now() }; s.customers.put(c); }
+      else if (probe.phone && !c.phone) { c = { ...c, phone: probe.phone, updatedAt: Date.now() }; s.customers.put(must('customers', c)); }
+    }
     const date = isoDate(d.date) || todayIso();
     const now = Date.now();
     const order = must('orders', {
@@ -713,4 +723,43 @@ export async function loadDashboard() {
       ['products', 'movements', 'brands', 'sessions', 'orders', 'customers', 'tasks'].map((n) => getAll(s[n])));
     return { products, movements, brands: new Map(brands.map((b) => [b.id, b])), sessions, orders, customers, tasks, numbers: displayNumbers(orders) };
   });
+}
+
+// ---------------------------------------------------------------- références de lunettes (v1.9)
+/** Une référence : marque (de la liste) + texte libre (modèle, couleur, taille), date, remarque, commande liée facultative. */
+async function glassesFrom(s, d, base) {
+  const ref = text(d.ref, 250, 'Référence');
+  if (!ref) throw new UserError('Écrivez la référence des lunettes.');
+  const date = isoDate(d.date) || todayIso();
+  if (d.brandId && !(await req(s.brands.get(d.brandId)))) throw new UserError('Cette marque n’existe plus.');
+  if (d.orderId) {
+    const o = await req(s.orders.get(d.orderId));
+    if (!o || o.customerId !== base.customerId) throw new UserError('Cette commande n’est pas une commande de ce client.');
+  }
+  return must('glasses', { ...base, brandId: d.brandId || null, ref, date, note: text(d.note, 800, 'Remarque') || null, orderId: d.orderId || null, updatedAt: Date.now() });
+}
+export async function addGlasses(customerId, d) {
+  return tx(['glasses', 'customers', 'brands', 'orders'], 'readwrite', async (s) => {
+    if (!(await req(s.customers.get(customerId)))) throw new UserError('Ce client n’existe plus.');
+    const g = await glassesFrom(s, d, { id: uid(), customerId, createdAt: Date.now() });
+    s.glasses.put(g);
+    return g;
+  });
+}
+export async function updateGlasses(id, d) {
+  return tx(['glasses', 'brands', 'orders'], 'readwrite', async (s) => {
+    const cur = await req(s.glasses.get(id));
+    if (!cur) throw new UserError('Cette référence n’existe plus.');
+    s.glasses.put(await glassesFrom(s, d, { id: cur.id, customerId: cur.customerId, createdAt: cur.createdAt }));
+  });
+}
+/** Suppression (après confirmation dans l'écran) : pour une référence saisie par erreur. */
+export async function deleteGlasses(id) {
+  return tx(['glasses'], 'readwrite', async (s) => { s.glasses.delete(id); });
+}
+export async function getGlasses(id) {
+  return tx(['glasses'], 'readonly', (s) => req(s.glasses.get(id)));
+}
+export async function listGlasses() {
+  return tx(['glasses'], 'readonly', (s) => getAll(s.glasses));
 }

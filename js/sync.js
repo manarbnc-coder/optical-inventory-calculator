@@ -124,7 +124,7 @@ async function pushAll() {
       throw new cloud.CloudError('Le serveur doit être mis à jour pour recevoir les clients, le stock et les ventes (script SQL à lancer dans Supabase). L’inventaire, lui, est bien synchronisé. Les autres changements sont gardés sur cet appareil.');
     }
     if (outdated.has(2)) {
-      throw new cloud.CloudError('Le serveur doit être mis à jour pour recevoir les tâches (script SQL à lancer dans Supabase). Tout le reste est bien synchronisé ; les tâches sont gardées sur cet appareil.');
+      throw new cloud.CloudError('Le serveur doit être mis à jour pour recevoir les tâches et les références de lunettes (script SQL à lancer dans Supabase). Tout le reste est bien synchronisé ; elles sont gardées sur cet appareil.');
     }
     if (batch.marks.length < PUSH_BATCH) return;
   }

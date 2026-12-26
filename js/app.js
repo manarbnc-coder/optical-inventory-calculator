@@ -9,7 +9,7 @@ import * as sync from './sync.js';
 import { onRecordedWrite } from './db.js';
 import { readAuthHash, cloudEnabled } from './cloud.js';
 import { stockView, productView, productFormView, stockInView, stockOutView, splitView } from './views-stock.js';
-import { customersView, customerView, customerFormView, prescriptionFormView } from './views-customers.js';
+import { customersView, customerView, customerFormView, prescriptionFormView, glassesFormView } from './views-customers.js';
 import { salesView, newOrderView, orderView } from './views-sales.js';
 import { moreView } from './views-settings.js';
 import { dashboardView, reportsView } from './views-reports.js';
@@ -54,6 +54,8 @@ const routes = [
   [/^\/clients$/, customersView, 'clients'],
   [/^\/clients\/new$/, () => customerFormView(null), 'clients'],
   [/^\/clients\/edit\/([\w-]+)$/, customerFormView, 'clients'],
+  [/^\/clients\/([\w-]+)\/glasses\/new$/, (c) => glassesFormView(c, null), 'clients'],
+  [/^\/clients\/([\w-]+)\/glasses\/([\w-]+)$/, (c, g) => glassesFormView(c, g), 'clients'],
   [/^\/clients\/([\w-]+)\/rx\/new$/, (c) => prescriptionFormView(c, null), 'clients'],
   [/^\/clients\/([\w-]+)\/rx\/([\w-]+)$/, prescriptionFormView, 'clients'],
   [/^\/clients\/([\w-]+)$/, customerView, 'clients'],
@@ -63,10 +65,11 @@ const routes = [
 ];
 const MORE_TABS = new Set(['count', 'calc', 'history', 'settings']);
 // Parties cachées pour l'instant : l'écran « en cours de mise à jour » remplace ventes et clients.
-// Version simple : Clients en cours de mise à jour ; Ventes = commandes simples (sans prix ni paiement).
+// Version simple : Ventes = commandes simples (sans prix ni paiement) ; ordonnances en cours de mise à jour.
 if (!FULL_SHOP) {
   for (const r of routes) {
-    if (r[2] === 'clients') r[1] = underUpdateView;
+    // v1.9 : Clients rouverts (sans prix) ; les ordonnances restent cachées.
+    if (r[2] === 'clients' && r[0].source.includes('rx')) r[1] = underUpdateView;
     if (r[2] !== 'sales') continue;
     const src = r[0].source;
     if (src === '^\\/sales$') r[1] = simpleOrdersView;

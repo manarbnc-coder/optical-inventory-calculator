@@ -1,6 +1,6 @@
 // Service worker : met l'application en cache pour un fonctionnement hors ligne.
 // Il ne touche JAMAIS aux données d'inventaire (stockées dans IndexedDB).
-const CACHE_VERSION = '1.8.0'; // doit être identique à APP_VERSION dans js/version.js
+const CACHE_VERSION = '1.9.0'; // doit être identique à APP_VERSION dans js/version.js
 const CACHE = `inventaire-optique-${CACHE_VERSION}`;
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',

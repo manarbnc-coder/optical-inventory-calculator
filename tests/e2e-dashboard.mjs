@@ -244,12 +244,12 @@ await step('Activités : ventes, entrées et inventaire apparaissent (magasin pe
   assert.ok(r.some((t) => /Inventaire « Inventaire déc » clôturé/.test(t)));
 });
 
-await step('Onglet « Commandes » (ex-Ventes) ; Clients toujours « en cours de mise à jour »', async () => {
+await step('Onglet « Commandes » (ex-Ventes) ; vente avec prix toujours « en cours de mise à jour » ; Clients ouverts (v1.9)', async () => {
   assert.equal((await text('#tabs a[data-tab=sales] span')), 'Commandes');
   await goto('#/sales/new/direct');
   await page.waitForSelector('#under-update');
   await goto('#/clients');
-  await page.waitForSelector('#under-update');
+  await page.waitForSelector('#cust-list');
 });
 
 await step('Téléphone : rien ne dépasse de l’écran', async () => {

@@ -14,11 +14,16 @@ Size: about 200 KB of source code. There are **no runtime dependencies and no bu
 
 ---
 
+## v1.9 (step 5): clients and glasses references
+
+- **Clients** tab: list, search, add/edit (name, phone, address, birth date), archive. Each client page shows their orders and their **glasses references** (brand + model text, date, note, optional linked order). No prices; prescriptions stay hidden.
+- **Run once in Supabase** (SQL Editor → New query → Run): `supabase/migrations/2026-12-27-taches-et-references.sql` (allows tasks and references; deletes and changes nothing; replaces the tasks script).
+
 ## v1.8 (step 4): dashboard
 
 - **Accueil** shows, in order: shop information (name, owner, email, phone, address — Paramètres › Informations du magasin), important figures, **Travail en attente** (orders not yet delivered or cancelled, and manual tasks), and the last 10 activities with date and time.
 - **Commandes** tab: simple custom orders (customer, description, dates, status: En attente, En préparation, Prête, À livrer, Livrée, Annulée). No prices or payments.
-- **Before tasks can sync**, run once in Supabase (SQL Editor → New query → Run): `supabase/migrations/2026-12-26-taches.sql`. It deletes and changes nothing.
+- Tasks need the SQL script described in v1.9 below/above (`2026-12-27-taches-et-references.sql`).
 
 ## v1.8 (step 3): welcome page and sign-in
 

@@ -1,13 +1,14 @@
 // Minimal IndexedDB wrapper. All writes go through tx(), which resolves only
 // when the transaction has been committed to disk, and rejects otherwise.
 const DB_NAME = 'optical-inventory';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 
 // Stores whose changes are synchronised with the store account (when one is connected).
 export const INVENTORY_STORES = ['brands', 'locations', 'sessions', 'progress', 'entries'];
 export const SHOP_STORES = ['products', 'movements', 'customers', 'orders', 'payments'];
-// v1.8 : tâches manuelles (« Travail en attente »). Groupe à part : le serveur doit autoriser ce type (script SQL).
-export const TASK_STORES = ['tasks'];
+// v1.8 : tâches manuelles ; v1.9 : références de lunettes des clients. Groupe à part : le serveur doit autoriser
+// ces types (script SQL), sinon ils attendent sur l'appareil sans bloquer le reste.
+export const TASK_STORES = ['tasks', 'glasses'];
 export const SYNCED_STORES = [...INVENTORY_STORES, ...SHOP_STORES, ...TASK_STORES];
 // Gardé UNIQUEMENT sur cet appareil : jamais envoyé, jamais effacé par une déconnexion.
 export const LOCAL_ONLY_STORES = ['prescriptions'];
@@ -64,6 +65,11 @@ export function openDB() {
       if (e.oldVersion < 4) {
         // Tâches manuelles (v1.8). Ajout seulement : rien d'autre n'est touché.
         db.createObjectStore('tasks', { keyPath: 'id' });
+      }
+      if (e.oldVersion < 5) {
+        // Références de lunettes des clients (v1.9). Ajout seulement.
+        const gl = db.createObjectStore('glasses', { keyPath: 'id' });
+        gl.createIndex('customer', 'customerId');
       }
     };
     r.onsuccess = () => {

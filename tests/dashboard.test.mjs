@@ -80,3 +80,14 @@ test('enregistrements : statut « À livrer », tâches, informations du magasin
   assert.ok(checkRecord({ kind: 'settings', id: 'settings', data: settings }));
   assert.ok(!checkRecord({ kind: 'settings', id: 'settings', data: { ...settings, ownerName: 5 } }));
 });
+
+test('références de lunettes (v1.9) : client et texte obligatoires, date, marque et commande facultatives', () => {
+  const g = { id: 'g1', customerId: 'c1', brandId: 'rb', ref: 'RB5154 2000 51', date: '2026-12-27', note: null, orderId: null, createdAt: 1 };
+  assert.ok(checkShopRecord('glasses', g));
+  assert.ok(checkShopRecord('glasses', { ...g, brandId: null, orderId: 'o1', note: 'progressifs' }));
+  assert.ok(!checkShopRecord('glasses', { ...g, ref: '' }));
+  assert.ok(!checkShopRecord('glasses', { ...g, customerId: '' }));
+  assert.ok(!checkShopRecord('glasses', { ...g, date: '27/12/2026' }));
+  assert.ok(KINDS.includes('glasses'));
+  assert.ok(checkRecord({ kind: 'glasses', id: 'g1', data: g }));
+});
