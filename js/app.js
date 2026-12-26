@@ -15,6 +15,7 @@ import { moreView } from './views-settings.js';
 import { dashboardView, reportsView } from './views-reports.js';
 import { flowDashboardView, flowReportsView, underUpdateView } from './views-flow.js';
 import { closeView } from './views-inventory-close.js';
+import { workDashboardView, shopInfoView, simpleOrdersView, simpleOrderNewView, simpleOrderView, taskNewView, tasksDoneView } from './views-work.js';
 import { FULL_SHOP } from './features.js';
 
 const routes = [
@@ -38,7 +39,10 @@ const routes = [
   [/^\/account\/forgot$/, forgotView, 'settings'],
   [/^\/account\/reset$/, resetView, 'settings'],
   [/^\/more$/, moreView, 'more'],
-  [/^\/dashboard$/, FULL_SHOP ? dashboardView : flowDashboardView, 'dashboard'],
+  [/^\/dashboard$/, FULL_SHOP ? dashboardView : workDashboardView, 'dashboard'],
+  [/^\/settings\/shop$/, shopInfoView, 'settings'],
+  [/^\/tasks$/, tasksDoneView, 'dashboard'],
+  [/^\/tasks\/new$/, taskNewView, 'dashboard'],
   [/^\/reports$/, (q) => (FULL_SHOP ? reportsView(q) : flowReportsView(q)), 'dashboard'],
   [/^\/stock$/, stockView, 'stock'],
   [/^\/stock\/new$/, () => productFormView(null), 'stock'],
@@ -59,8 +63,19 @@ const routes = [
 ];
 const MORE_TABS = new Set(['count', 'calc', 'history', 'settings']);
 // Parties cachées pour l'instant : l'écran « en cours de mise à jour » remplace ventes et clients.
+// Version simple : Clients en cours de mise à jour ; Ventes = commandes simples (sans prix ni paiement).
 if (!FULL_SHOP) {
-  for (const r of routes) if (r[2] === 'sales' || r[2] === 'clients') r[1] = underUpdateView;
+  for (const r of routes) {
+    if (r[2] === 'clients') r[1] = underUpdateView;
+    if (r[2] !== 'sales') continue;
+    const src = r[0].source;
+    if (src === '^\\/sales$') r[1] = simpleOrdersView;
+    else if (src === '^\\/sales\\/([\\w-]+)$') r[1] = simpleOrderView;
+    else if (src.startsWith('^\\/sales\\/new')) r[1] = (k, q) => (k === 'custom' ? simpleOrderNewView(q) : underUpdateView());
+    else r[1] = underUpdateView;
+  }
+  const tab = document.querySelector('#tabs a[data-tab=sales] span');
+  if (tab) tab.textContent = 'Commandes';
 }
 
 // Pages ouvertes sans être connecté (accueil, connexion, création, mot de passe oublié, nouveau mot de passe).

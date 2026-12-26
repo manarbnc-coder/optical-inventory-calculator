@@ -243,7 +243,7 @@ function signupCard() {
         return;
       }
       const session = await cloud.signUp({ email: v.email, key: v.key, name: v.name, city: v.city });
-      if (session) { await finishLogin(session); return; }
+      if (session) { await finishLogin(session); if (sync.getAccount()) go('#/settings/shop?first=1'); return; }
       form.hidden = true;
       fill(done,
         h('p', {}, h('b', {}, 'Presque terminé !')),

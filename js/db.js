@@ -1,12 +1,14 @@
 // Minimal IndexedDB wrapper. All writes go through tx(), which resolves only
 // when the transaction has been committed to disk, and rejects otherwise.
 const DB_NAME = 'optical-inventory';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 // Stores whose changes are synchronised with the store account (when one is connected).
 export const INVENTORY_STORES = ['brands', 'locations', 'sessions', 'progress', 'entries'];
 export const SHOP_STORES = ['products', 'movements', 'customers', 'orders', 'payments'];
-export const SYNCED_STORES = [...INVENTORY_STORES, ...SHOP_STORES];
+// v1.8 : tâches manuelles (« Travail en attente »). Groupe à part : le serveur doit autoriser ce type (script SQL).
+export const TASK_STORES = ['tasks'];
+export const SYNCED_STORES = [...INVENTORY_STORES, ...SHOP_STORES, ...TASK_STORES];
 // Gardé UNIQUEMENT sur cet appareil : jamais envoyé, jamais effacé par une déconnexion.
 export const LOCAL_ONLY_STORES = ['prescriptions'];
 let dbPromise = null;
@@ -58,6 +60,10 @@ export function openDB() {
         pa.createIndex('order', 'orderId');
         const rx = db.createObjectStore('prescriptions', { keyPath: 'id' });
         rx.createIndex('customer', 'customerId');
+      }
+      if (e.oldVersion < 4) {
+        // Tâches manuelles (v1.8). Ajout seulement : rien d'autre n'est touché.
+        db.createObjectStore('tasks', { keyPath: 'id' });
       }
     };
     r.onsuccess = () => {

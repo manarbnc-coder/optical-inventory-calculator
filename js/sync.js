@@ -1,6 +1,6 @@
 // Synchronisation avec le compte du magasin : envoie les changements notés (outbox), puis reçoit
 // ceux des autres appareils. Le comptage fonctionne toujours sur les données de l'appareil.
-import { tx, req, setRecording, SYNCED_STORES, SHOP_STORES, recordId } from './db.js';
+import { tx, req, setRecording, SYNCED_STORES, SHOP_STORES, TASK_STORES, recordId } from './db.js';
 
 // Version du format synchronisé. Quand elle augmente, l'appareil redemande TOUTES les données du magasin une fois :
 // une ancienne version de l'application avait ignoré les types qu'elle ne connaissait pas.
@@ -98,16 +98,18 @@ async function pushAll() {
     if (!batch.marks.length) return;
     // L'inventaire part toujours en premier et séparément : si le serveur n'a pas encore reçu la mise à jour
     // pour les données du magasin, l'inventaire continue quand même à se synchroniser.
-    const isShop = (k) => SHOP_STORES.includes(k);
-    let serverOutdated = false;
-    for (const shop of [false, true]) {
-      const rows = batch.rows.filter((r) => isShop(r.kind) === shop);
-      const marks = batch.marks.filter((m) => isShop(m.kind) === shop);
+    // Trois groupes, envoyés séparément : inventaire, magasin (v1.4), tâches (v1.8). Si le serveur n'autorise
+    // pas encore un groupe (script SQL pas lancé), seul ce groupe attend sur l'appareil.
+    const group = (k) => (TASK_STORES.includes(k) ? 2 : SHOP_STORES.includes(k) ? 1 : 0);
+    const outdated = new Set();
+    for (const g of [0, 1, 2]) {
+      const rows = batch.rows.filter((r) => group(r.kind) === g);
+      const marks = batch.marks.filter((m) => group(m.kind) === g);
       if (!rows.length) continue;
       try {
         await authed((t) => cloud.pushRecords(t, rows));
       } catch (e) {
-        if (shop && (e.code === '23514' || /records_kind_check/.test(e.message))) { serverOutdated = true; continue; }
+        if (g > 0 && (e.code === '23514' || /records_kind_check/.test(e.message))) { outdated.add(g); continue; }
         throw e;
       }
       // Retire de l'outbox ce qui a été envoyé, sauf ce qui a encore changé pendant l'envoi.
@@ -118,8 +120,11 @@ async function pushAll() {
         }
       }, { record: false });
     }
-    if (serverOutdated) {
+    if (outdated.has(1)) {
       throw new cloud.CloudError('Le serveur doit être mis à jour pour recevoir les clients, le stock et les ventes (script SQL à lancer dans Supabase). L’inventaire, lui, est bien synchronisé. Les autres changements sont gardés sur cet appareil.');
+    }
+    if (outdated.has(2)) {
+      throw new cloud.CloudError('Le serveur doit être mis à jour pour recevoir les tâches (script SQL à lancer dans Supabase). Tout le reste est bien synchronisé ; les tâches sont gardées sur cet appareil.');
     }
     if (batch.marks.length < PUSH_BATCH) return;
   }

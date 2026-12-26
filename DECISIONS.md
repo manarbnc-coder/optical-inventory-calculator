@@ -169,6 +169,20 @@ Your request: when an inventory is closed, its counted quantities must become th
 | 95 | **Restoring a backup now requires being signed in** (Paramètres is an internal page). | Consequence of protecting all internal pages. |
 | 96 | Installations without a configured account server (development copies only; the live app always has one) run locally without the welcome page. Tests of the inventory and stock run that way; tests of accounts run against a fake server. Never against the real shop data. | The guard needs an account server to sign in to; tests must not touch real data. |
 
+## OptiStock — dashboard (branch `step4-dashboard`, v1.8.0, step 4 of the update)
+
+| # | Decision | Why |
+|---|---|---|
+| 97 | **Dashboard order**: 1 shop information, 2 important figures, 3 Travail en attente, 4 recent activities. | Section 6 of your request. |
+| 98 | **Shop information** (shop name and owner/manager required; email, phone, address optional) is saved in the shop's own settings, synced to its devices, editable in Paramètres › Informations du magasin. Nothing is hardcoded. Shown right after creating an account. The dashboard name is **separate** from the sign-in name; the email is prefilled with the recovery email but changing it does not change the recovery email. The old "Nom du magasin" field in Paramètres is replaced by this form (no duplicate). | Your request and answer Q5. |
+| 99 | **Simple custom orders are back** (tab "Commandes"): customer name (+ phone), description, order date, expected delivery date, status. **No prices or payments** (still hidden, data kept). A customer with the same name (and phone) is reused. Direct sales with prices and the Clients pages stay "en cours de mise à jour". | Answer Q2 = a. |
+| 100 | **Statuses**: En attente, En préparation, Prête (ready in the shop), **À livrer** (to bring to the client, new), Livrée, Annulée. Each change is recorded with its time (status history on the order). Livrée/Annulée leave Travail en attente and stay in the order history. Cancelling asks for confirmation. | Your list of statuses and answer Q3. |
+| 101 | **Manual tasks**: title, optional note, optional date, optional linked order. "Fait" moves a task to "Tâches terminées" (can be put back); delete asks for confirmation and reaches every device. Late tasks and orders are marked in red. | Answer Q4. |
+| 102 | **Recent activities**: the last 10 events with date and time — sales, entries, losses, returns, inventory closed / reopened / closed again, stock updated by an inventory (one line per inventory, not one per product), order created and each status change, task done. | Answer Q6. |
+| 103 | **Figures**: pieces in stock, sold today, sold this month, entries this month, pending orders, tasks to do, and entries/sales/losses since the last closed inventory. | Answer Q7. |
+| 104 | **Tasks need a one-time SQL script** in Supabase (`supabase/migrations/2026-12-26-taches.sql`): it only widens the list of allowed data types — no row is deleted or changed (tested on PostgreSQL 16 from the live schema with existing rows). Until it is run, tasks stay on the device that created them with a clear message; everything else keeps syncing. A device still on v1.7 simply ignores tasks and "À livrer" orders until it updates (nothing is lost). | Safe migration; no data loss if steps are done in a different order. |
+| 105 | The local database goes to version 4: it **only adds** an empty "tasks" table. Backups now include tasks. | Never touch existing inventory data. |
+
 ## Verified by tests
 
 Calculations:
@@ -194,4 +208,4 @@ Store accounts (v1.3.0): 5 sync unit tests; 6 security tests of `supabase/schema
 
 Not tested here: installation on a real Android phone, 
 
-Real Supabase project (`tests/live-check.mjs`, 8 checks, all passing on 2026-12-23): store creation, sync between two phones including offline counting, another store blocked from reading, writing, changing or deleting, a duplicate store refused by the server, a wrong key, and logout then login again. That is the first thing to do once the app is online.
+Dashboard (v1.8, step 4): 6 unit tests (`tests/dashboard.test.mjs`: pending work, sorting and lateness, activities limited to 10 with one line per inventory, figures since the last inventory, record checks) and a browser test (`tests/e2e-dashboard.mjs`, 20 steps: shop information and its checks, Paramètres, dashboard order, orders and every status, tasks done/undone/deleted, cancelled order kept in history, activities, phone and computer layout, backup). Two-device test extended: server without the tasks script, then tasks, shop information and status changes reach the other device, deletion too.\n\nReal Supabase project (`tests/live-check.mjs`, 8 checks, all passing on 2026-12-23): store creation, sync between two phones including offline counting, another store blocked from reading, writing, changing or deleting, a duplicate store refused by the server, a wrong key, and logout then login again. That is the first thing to do once the app is online.

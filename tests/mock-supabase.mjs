@@ -102,7 +102,9 @@ export function createMock({ origin }) {
     if (p.startsWith('/rest/v1/') && !u) return reply(401, { code: 'PGRST301', message: 'JWT expired' });
     if (p === '/rest/v1/stores') return reply(200, [{ id: u.id, name: u.store.name, city: u.store.city }]);
     if (p === '/rest/v1/records' && req.method() === 'POST') {
-      const KINDS = m.oldServer ? ['settings', 'brands', 'locations', 'sessions', 'progress', 'entries'] : ['settings', 'brands', 'locations', 'sessions', 'progress', 'entries', 'products', 'movements', 'customers', 'orders', 'payments'];
+      const SHOPK = ['products', 'movements', 'customers', 'orders', 'payments'];
+      // oldServer : avant v1.4 ; noTasks : avant le script des tâches (v1.8)
+      const KINDS = m.oldServer ? ['settings', 'brands', 'locations', 'sessions', 'progress', 'entries'] : ['settings', 'brands', 'locations', 'sessions', 'progress', 'entries', ...SHOPK, ...(m.noTasks ? [] : ['tasks'])];
       if (Array.isArray(body) && body.some((r) => !KINDS.includes(r.kind))) return reply(400, { code: '23514', message: 'new row for relation "records" violates check constraint "records_kind_check"' });
       if (!Array.isArray(body) || body.some((r) => r.store_id !== u.id)) {
         return reply(403, { code: '42501', message: 'new row violates row-level security policy for table "records"' });

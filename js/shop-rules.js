@@ -33,7 +33,9 @@ export const CATEGORIES = ['frame_medical', 'sunglasses', 'contact_lens', 'optic
 export const TYPE_TO_CATEGORY = { 'Médical': 'frame_medical', 'Solaire': 'sunglasses' };
 export const MOVE_REASONS = ['opening', 'purchase', 'sale', 'return', 'loss', 'adjustment', 'split', 'cancel'];
 export const ORDER_KINDS = ['direct', 'custom'];
-export const ORDER_STATUSES = ['pending', 'preparing', 'ready', 'delivered', 'cancelled'];
+export const ORDER_STATUSES = ['pending', 'preparing', 'ready', 'to_deliver', 'delivered', 'cancelled'];
+/** Commandes encore « en attente de travail » (ni livrées ni annulées). */
+export const OPEN_ORDER_STATUSES = ['pending', 'preparing', 'ready', 'to_deliver'];
 export const PAY_METHODS = ['cash', 'card', 'other'];
 
 // ---------------------------------------------------------------- stock
@@ -179,6 +181,9 @@ export function checkShopRecord(kind, d) {
         && Array.isArray(d.lines) && d.lines.length <= 100
         && d.lines.every((l) => isStr(l.id) && optStr(l.productId, 500) && optStr(l.label, 300) && isInt(l.qty) && l.qty > 0 && l.qty <= 9999 && isMoney(l.unitPrice) && l.unitPrice >= 0)
         && isTime(d.createdAt);
+    case 'tasks':
+      return isStr(d.id) && isStr(d.title, 200) && optStr(d.note, 1000) && optDate(d.date) && optStr(d.orderId, 500)
+        && typeof d.done === 'boolean' && isTime(d.doneAt) && isTime(d.createdAt);
     case 'payments':
       return isStr(d.id) && isStr(d.orderId) && isMoney(d.amount) && d.amount !== 0 && PAY_METHODS.includes(d.method)
         && isDate(d.date) && isTime(d.cancelledAt) && isTime(d.createdAt);

@@ -1,6 +1,6 @@
 // Domain layer: every rule that protects inventory data lives here,
 // so the interface cannot bypass it.
-import { openDB, tx, req, INVENTORY_STORES, SHOP_STORES, LOCAL_ONLY_STORES } from './db.js';
+import { openDB, tx, req, INVENTORY_STORES, SHOP_STORES, TASK_STORES, LOCAL_ONLY_STORES } from './db.js';
 import { planLayout } from './layout.js';
 
 export const DEFAULT_TARGETS = ['Homme', 'Femme', 'Enfant', 'Unisexe'];
@@ -430,7 +430,7 @@ export async function reopenLocation(sessionId, locationId) {
 }
 
 // ---------------------------------------------------------------- backup / restore
-const DATA_STORES = [...INVENTORY_STORES, ...SHOP_STORES];
+const DATA_STORES = [...INVENTORY_STORES, ...SHOP_STORES, ...TASK_STORES];
 
 /** Snapshot of all data, read in ONE transaction so it is consistent. */
 export async function exportData() {
@@ -463,7 +463,7 @@ export async function replaceAllData(data) {
 
 /** True if this device holds inventory OR shop data (customers, products, orders...) that a restore would replace. */
 export async function hasInventoryData() {
-  const names = ['sessions', 'entries', ...SHOP_STORES, ...LOCAL_ONLY_STORES];
+  const names = ['sessions', 'entries', ...SHOP_STORES, ...TASK_STORES, ...LOCAL_ONLY_STORES];
   return tx(names, 'readonly', async (s) => {
     for (const n of names) if ((await req(s[n].count())) > 0) return true;
     return false;

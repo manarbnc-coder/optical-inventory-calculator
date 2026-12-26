@@ -565,7 +565,8 @@ export async function setOrderStatus(id, status) {
         if (!has.has(cancelMoveId(id, lineId))) s.movements.put(must('movements', { id: cancelMoveId(id, lineId), productId: m.productId, qty: -m.qty, reason: 'cancel', orderId: id, date: todayIso(), createdAt: now }));
       }
     }
-    s.orders.put(must('orders', { ...o, status, updatedAt: now, ...(status === 'delivered' ? { deliveredAt: now } : {}) }));
+    const statusLog = [...(Array.isArray(o.statusLog) ? o.statusLog : []), { status, at: now }];
+    s.orders.put(must('orders', { ...o, status, statusLog, updatedAt: now, ...(status === 'delivered' ? { deliveredAt: now } : {}) }));
   });
 }
 
@@ -615,4 +616,101 @@ export async function loadReportData() {
 
 export async function listMovements() {
   return tx(['movements'], 'readonly', (s) => getAll(s.movements));
+}
+
+// ---------------------------------------------------------------- informations du magasin (v1.8)
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** Enregistre les informations du magasin (dans les réglages, synchronisés). Nom et responsable obligatoires. */
+export async function saveShopInfo(d) {
+  const info = {
+    shopName: text(d.shopName, 120, 'Nom du magasin'),
+    ownerName: text(d.ownerName, 120, 'Responsable'),
+    shopEmail: text(d.shopEmail, 200, 'E-mail'),
+    shopPhone: text(d.shopPhone, 40, 'Téléphone'),
+    shopAddress: text(d.shopAddress, 300, 'Adresse'),
+  };
+  if (!info.shopName) throw new UserError('Le nom du magasin est obligatoire.');
+  if (!info.ownerName) throw new UserError('Le nom du responsable est obligatoire.');
+  if (info.shopEmail && !EMAIL_RE.test(info.shopEmail)) throw new UserError('Adresse e-mail incorrecte.');
+  if (info.shopPhone && !/^[+\d][\d\s.\-()]{3,}$/.test(info.shopPhone)) throw new UserError('Numéro de téléphone incorrect.');
+  return tx(['meta'], 'readwrite', async (s) => {
+    const row = await req(s.meta.get('settings'));
+    const value = { ...(row?.value || {}), ...info };
+    s.meta.put({ key: 'settings', value });
+    return value;
+  });
+}
+
+// ---------------------------------------------------------------- commandes simples (v1.8)
+/**
+ * Commande personnalisée simple : client (nom, téléphone), description, date prévue. Pas de prix ni de paiement.
+ * Un client du même nom (et même téléphone s'il est donné) est réutilisé ; sinon il est créé. Une seule transaction.
+ */
+export async function addSimpleOrder(d) {
+  const probe = customerFrom({ name: d.customerName, phone: d.phone }, { id: 'x', createdAt: 0, archived: false });
+  const description = text(d.description, 1000, 'Description');
+  if (!description) throw new UserError('Décrivez la commande.');
+  return tx(['orders', 'customers'], 'readwrite', async (s) => {
+    const all = await getAll(s.customers);
+    const digits = (p) => String(p || '').replace(/\D/g, '').slice(-8);
+    let c = all.find((x) => !x.archived && x.name.toLowerCase() === probe.name.toLowerCase() && (!probe.phone || digits(x.phone) === digits(probe.phone)));
+    if (!c) { c = { ...probe, id: uid(), createdAt: Date.now() }; s.customers.put(c); }
+    else if (probe.phone && !c.phone) { c = { ...c, phone: probe.phone, updatedAt: Date.now() }; s.customers.put(must('customers', c)); }
+    const date = isoDate(d.date) || todayIso();
+    const now = Date.now();
+    const order = must('orders', {
+      id: uid(), number: nextOrderNumber((await getAll(s.orders)).map((o) => o.number), Number(date.slice(0, 4))), kind: 'custom', status: 'pending',
+      customerId: c.id, date, expectedDate: isoDate(d.expectedDate), prescriptionId: null, lens: null, note: description,
+      lines: [{ id: uid(), productId: null, label: description.slice(0, 290), qty: 1, unitPrice: 0 }],
+      statusLog: [{ status: 'pending', at: now }], createdAt: now, updatedAt: now,
+    });
+    s.orders.put(order);
+    return order;
+  });
+}
+
+// ---------------------------------------------------------------- tâches manuelles (v1.8)
+function taskFrom(d, base) {
+  const title = text(d.title, 150, 'Tâche');
+  if (!title) throw new UserError('Écrivez la tâche.');
+  return must('tasks', { ...base, title, note: text(d.note, 800, 'Remarque') || null, date: isoDate(d.date), orderId: d.orderId || null, updatedAt: Date.now() });
+}
+export async function addTask(d) {
+  return tx(['tasks', 'orders'], 'readwrite', async (s) => {
+    if (d.orderId && !(await req(s.orders.get(d.orderId)))) throw new UserError('Cette commande n’existe plus.');
+    const t = taskFrom(d, { id: uid(), done: false, doneAt: null, createdAt: Date.now() });
+    s.tasks.put(t);
+    return t;
+  });
+}
+export async function updateTask(id, d) {
+  return tx(['tasks'], 'readwrite', async (s) => {
+    const cur = await req(s.tasks.get(id));
+    if (!cur) throw new UserError('Cette tâche n’existe plus.');
+    s.tasks.put(taskFrom({ ...cur, ...d }, cur));
+  });
+}
+/** « Fait » : la tâche quitte le travail en attente et reste dans l'historique des tâches. */
+export async function setTaskDone(id, done) {
+  return tx(['tasks'], 'readwrite', async (s) => {
+    const cur = await req(s.tasks.get(id));
+    if (!cur) throw new UserError('Cette tâche n’existe plus.');
+    s.tasks.put(must('tasks', { ...cur, done: !!done, doneAt: done ? Date.now() : null, updatedAt: Date.now() }));
+  });
+}
+/** Suppression d'une tâche (après confirmation dans l'écran). Les autres appareils l'apprennent aussi. */
+export async function deleteTask(id) {
+  return tx(['tasks'], 'readwrite', async (s) => { s.tasks.delete(id); });
+}
+export async function listTasks() {
+  return tx(['tasks'], 'readonly', (s) => getAll(s.tasks));
+}
+
+/** Tout ce qu'il faut pour le tableau de bord, en une lecture. */
+export async function loadDashboard() {
+  return tx(['products', 'movements', 'brands', 'sessions', 'orders', 'customers', 'tasks'], 'readonly', async (s) => {
+    const [products, movements, brands, sessions, orders, customers, tasks] = await Promise.all(
+      ['products', 'movements', 'brands', 'sessions', 'orders', 'customers', 'tasks'].map((n) => getAll(s[n])));
+    return { products, movements, brands: new Map(brands.map((b) => [b.id, b])), sessions, orders, customers, tasks, numbers: displayNumbers(orders) };
+  });
 }

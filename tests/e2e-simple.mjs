@@ -56,8 +56,8 @@ await step('Préparation : inventaire clôturé puis stock de départ (Ray-Ban H
   await page.waitForSelector('#stock-list [data-product]');
 });
 
-await step('Menu : Accueil, Stock, Inventaire, Ventes, Clients, Plus ; ouverture sur Accueil', async () => {
-  assert.deepEqual(await page.locator('#tabs a span').allTextContents(), ['Accueil', 'Stock', 'Inventaire', 'Ventes', 'Clients', 'Plus']);
+await step('Menu : Accueil, Stock, Inventaire, Commandes (v1.8), Clients, Plus ; ouverture sur Accueil', async () => {
+  assert.deepEqual(await page.locator('#tabs a span').allTextContents(), ['Accueil', 'Stock', 'Inventaire', 'Commandes', 'Clients', 'Plus']);
   await page.goto(URL);
   await page.reload();
   await page.waitForSelector('#flow-total');
@@ -67,9 +67,11 @@ await step('Menu : Accueil, Stock, Inventaire, Ventes, Clients, Plus ; ouverture
   assert.equal(await page.locator('#tabs a.active').getAttribute('data-tab'), 'home');
 });
 
-await step('Ventes et Clients : « en cours de mise à jour » (toutes les pages), données conservées', async () => {
+await step('Clients et ventes avec prix : « en cours de mise à jour » ; Commandes simples ouvertes (v1.8) ; données conservées', async () => {
   await ev(`(async () => (await import('./js/shop.js')).addCustomer({ name: 'Client gardé' }))()`);
-  for (const hsh of ['#/sales', '#/sales/new/direct', '#/clients', '#/clients/new']) {
+  await goto('#/sales');
+  await page.waitForSelector('#order-new');
+  for (const hsh of ['#/sales/new/direct', '#/clients', '#/clients/new']) {
     await goto(hsh);
     await page.waitForSelector('#under-update');
     assert.match(await text('#under-update'), /en cours de mise à jour/);

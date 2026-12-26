@@ -8,7 +8,7 @@ export const BACKUP_VERSION = 2; // 2 = inventaire + magasin (v1.4) ; les fichie
 export const PBKDF2_ITERATIONS = 600000;
 export const MAX_BACKUP_BYTES = 50_000_000;
 const STORES = ['brands', 'locations', 'sessions', 'progress', 'entries'];
-const SHOP = ['products', 'movements', 'customers', 'orders', 'payments', 'prescriptions'];
+const SHOP = ['products', 'movements', 'customers', 'orders', 'payments', 'prescriptions', 'tasks'];
 
 export class BackupError extends Error {
   constructor(msg) { super(msg); this.name = 'BackupError'; }
@@ -145,7 +145,7 @@ export async function validateBackup(backup) {
   if (backup.version === 1) { for (const k of SHOP) if (d[k] !== undefined) fail(`« ${k} » inattendu dans une sauvegarde version 1`); }
   else for (const k of SHOP) if (!Array.isArray(d[k])) fail(`liste « ${k} » absente`);
   const shop = Object.fromEntries(SHOP.map((k) => [k, d[k] || []]));
-  const labels = { products: 'produit', movements: 'mouvement de stock', customers: 'client', orders: 'commande', payments: 'paiement', prescriptions: 'ordonnance' };
+  const labels = { products: 'produit', movements: 'mouvement de stock', customers: 'client', orders: 'commande', payments: 'paiement', prescriptions: 'ordonnance', tasks: 'tâche' };
   for (const k of SHOP) {
     ids(shop[k], k);
     for (const r of shop[k]) if (!checkShopRecord(k, r)) fail(`${labels[k]} incorrect`);

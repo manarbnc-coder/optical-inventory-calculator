@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "serve": "python3 -m http.server 8765",
-    "test": "node --test tests/calc.test.mjs tests/files.test.mjs tests/layout.test.mjs tests/sync.test.mjs tests/shop.test.mjs tests/shop-reports.test.mjs tests/stock-reports.test.mjs tests/inventory-stock.test.mjs",
+    "test": "node --test tests/calc.test.mjs tests/files.test.mjs tests/layout.test.mjs tests/sync.test.mjs tests/shop.test.mjs tests/shop-reports.test.mjs tests/stock-reports.test.mjs tests/inventory-stock.test.mjs tests/dashboard.test.mjs",
     "test:browser": "node tests/e2e.mjs && node tests/e2e-data.mjs"
   }
 }

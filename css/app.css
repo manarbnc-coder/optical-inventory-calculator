@@ -210,3 +210,29 @@ body.signed-out .view { padding-top: 16px; padding-bottom: 32px; max-width: 520p
 .welcome-text { font-size: 1.15rem; margin: 0 auto; max-width: 26em; }
 .welcome-actions { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
 .welcome-actions .btn { width: 100%; justify-content: center; }
+
+/* v1.8 : tableau de bord (informations du magasin, travail en attente, activités) */
+.shop-card h1 { margin: 0 0 4px; font-size: 1.5rem; }
+.shop-owner { margin: 0 0 6px; font-size: 1.05rem; font-weight: 600; }
+.shop-contact { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 1rem; margin-bottom: 4px; }
+.shop-contact a { color: var(--text); text-decoration: none; font-weight: 600; }
+#dashboard h2 { font-size: 1.1rem; margin: 0 0 8px; }
+#dashboard h3 { font-size: .95rem; margin: 12px 0 4px; color: var(--muted); }
+.work-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.work-row .grow { flex: 1 1 220px; min-width: 0; }
+.work-row.late { border-left: 3px solid var(--danger); padding-left: 8px; }
+.work-title { color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.work-acts { display: flex; gap: 6px; align-items: center; }
+.status-select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); font: inherit; background: #fff; }
+.task-check { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.task-check input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+.activity li { padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.activity li:first-child { border-top: 0; }
+.activity a { color: var(--text); text-decoration: none; }
+.act-time { display: inline-block; min-width: 6.5em; }
+.badge.order-pending { background: var(--pend-bg); color: var(--pend); }
+.badge.order-preparing, .badge.order-to_deliver { background: var(--warn-bg); color: var(--warn); }
+.badge.order-ready, .badge.order-delivered { background: var(--ok-bg); color: var(--ok); }
+.badge.order-cancelled { background: var(--danger-bg); color: var(--danger); }
+#dash-stats .stats { flex-wrap: wrap; }
+#dash-stats .stat { flex: 1 1 30%; min-width: 96px; }

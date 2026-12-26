@@ -1,7 +1,7 @@
 // Règles pures de la synchronisation (testées sans navigateur).
 import { checkShopRecord } from './shop-rules.js';
 
-export const KINDS = ['settings', 'brands', 'locations', 'sessions', 'progress', 'entries', 'products', 'movements', 'customers', 'orders', 'payments'];
+export const KINDS = ['settings', 'brands', 'locations', 'sessions', 'progress', 'entries', 'products', 'movements', 'customers', 'orders', 'payments', 'tasks'];
 
 const isStr = (v, max = 500) => typeof v === 'string' && v.length > 0 && v.length < max;
 const isInt = (v, min = 0) => Number.isSafeInteger(v) && v >= min;
@@ -28,7 +28,8 @@ export function checkRecord(row) {
   if (idOf(row.kind, d) !== row.id) return false;
   switch (row.kind) {
     case 'settings':
-      return strList(d.targets) && strList(d.types) && (d.shopName == null || (typeof d.shopName === 'string' && d.shopName.length < 500));
+      return strList(d.targets) && strList(d.types) && (d.shopName == null || (typeof d.shopName === 'string' && d.shopName.length < 500))
+        && ['ownerName', 'shopEmail', 'shopPhone', 'shopAddress'].every((k) => d[k] == null || (typeof d[k] === 'string' && d[k].length < 500));
     case 'brands':
       return isStr(d.name) && isBool(d.archived) && isTime(d.createdAt);
     case 'locations':
@@ -41,7 +42,7 @@ export function checkRecord(row) {
     case 'entries':
       return isStr(d.sessionId) && isStr(d.locationId) && isStr(d.brandId) && isStr(d.target) && isStr(d.type)
         && isInt(d.qty) && d.qty <= 999999 && isTime(d.createdAt);
-    case 'products': case 'movements': case 'customers': case 'orders': case 'payments':
+    case 'products': case 'movements': case 'customers': case 'orders': case 'payments': case 'tasks':
       return checkShopRecord(row.kind, d);
     default:
       return false;

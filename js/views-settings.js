@@ -101,22 +101,13 @@ export async function setupView() {
 
 // ---------------------------------------------------------------- menu des paramètres
 export async function settingsView() {
-  const shop = h('input', { type: 'text', value: state.settings.shopName, placeholder: 'Nom du magasin' });
   const nb = (await store.listBrands()).filter((b) => !b.archived).length;
   const nl = (await store.listLocations()).filter((l) => !l.archived).length;
   const link = (href, title, sub) => h('a', { class: 'card link-row', href }, h('b', {}, title), h('span', { class: 'muted' }, sub), h('span', { class: 'chev' }, '›'));
   return h('section', {},
     h('h1', {}, 'Paramètres'),
     cloudEnabled() ? link('#/account', 'Compte magasin', getAccount() ? `${getAccount().name} – ${getAccount().city}` : 'Non connecté (données sur cet appareil uniquement)') : null,
-    h('form', {
-      class: 'card', onsubmit: safe(async (e) => {
-        e.preventDefault();
-        await store.saveSettings({ shopName: store.cleanName(shop.value) });
-        await refreshSettings();
-        toast('Nom du magasin enregistré');
-      }),
-    }, h('label', { class: 'field' }, h('span', {}, 'Nom du magasin (affiché sur les rapports)'), shop),
-    h('button', { class: 'btn', type: 'submit' }, 'Enregistrer')),
+    link('#/settings/shop', 'Informations du magasin', [state.settings.shopName, state.settings.ownerName].filter(Boolean).join(' · ') || 'Nom, responsable, e-mail, téléphone, adresse'),
     link('#/settings/brands', 'Marques', `${nb} active(s)`),
     link('#/settings/locations', 'Emplacements', `${nl} actif(s)`),
     link('#/settings/classes', 'Classifications', `${state.settings.targets.join(', ')} · ${state.settings.types.join(', ')}`),

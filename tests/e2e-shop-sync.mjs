@@ -18,7 +18,7 @@ const errors = [];
 const sent = [];
 async function step(name, fn) {
   try { await fn(); results.push(['PASS', name]); } catch (e) {
-    results.push(['FAIL', name, e.message.split('\n')[0]]);
+    results.push(['FAIL', name, e.message.split('\n').slice(0, 6).join(' ')]);
     if (process.env.DEBUG) for (const d of [A, B]) console.log('--', d.name, d.page.url(), (await d.page.locator('body').textContent().catch(() => '')).slice(0, 500));
   }
 }
@@ -183,6 +183,36 @@ await step('Réouverture sur A : B voit l’inventaire rouvert, vend pendant la 
     assert.equal(await stockOf(d, pid), 9 - 1 - 2, `${d.name} : compté 9 − 1 − 2 vendues après le comptage`);
     assert.equal(await shop(d, `return (await s.listMovements()).filter((m) => m.id.startsWith('inv:')).length;`), 1, `${d.name} : toujours une seule ligne`);
   }
+});
+
+await step('Tableau de bord (v1.8) : serveur sans le script des tâches → tâches gardées sur A, tout le reste passe ; après le script, B les reçoit', async () => {
+  mock.noTasks = true;
+  await shop(A, `await s.saveShopInfo({ shopName: 'Optique Lumière', ownerName: 'Manar', shopEmail: 'contact@lumiere.tn', shopPhone: '73 000 111' });`);
+  const o = await shop(A, `return (await s.addSimpleOrder({ customerName: 'Mme Ben Salah', description: 'Verres progressifs', expectedDate: '2027-01-05' })).id;`);
+  const t = await shop(A, `return (await s.addTask({ title: 'Appeler le fournisseur', orderId: ${JSON.stringify(o)} })).id;`);
+  await ev(A, `(async () => { try { await (await import('./js/sync.js')).syncNow(); } catch {} })()`);
+  const rows = mock.storeRows(uid);
+  assert.ok(rows.some((r) => r.kind === 'orders' && r.id === o), 'commande envoyée');
+  assert.ok(!rows.some((r) => r.kind === 'tasks'), 'tâche refusée par le serveur pas à jour');
+  assert.match(await A.page.locator('#sync').textContent(), /mis à jour pour recevoir les tâches/);
+  assert.equal(await shop(A, `return (await s.listTasks()).length;`), 1, 'la tâche reste sur A');
+  mock.noTasks = false; // script SQL des tâches lancé
+  await syncNow(A); await syncNow(B);
+  assert.ok(mock.storeRows(uid).some((r) => r.kind === 'tasks' && r.id === t), 'tâche envoyée après le script');
+  const onB = await ev(B, `(async () => { const st = await import('./js/store.js'); const s = await import('./js/shop.js');
+    return { set: await st.getSettings(), tasks: (await s.listTasks()).map((x) => x.title), order: (await s.getOrder(${JSON.stringify(o)}))?.order.status }; })()`);
+  assert.equal(onB.set.ownerName, 'Manar');
+  assert.equal(onB.set.shopEmail, 'contact@lumiere.tn');
+  assert.deepEqual(onB.tasks, ['Appeler le fournisseur']);
+  assert.equal(onB.order, 'pending');
+  // B : « À livrer » puis tâche faite ; A le voit. Puis A supprime la tâche : B ne l'a plus.
+  await shop(B, `await s.setOrderStatus(${JSON.stringify(o)}, 'to_deliver'); await s.setTaskDone(${JSON.stringify(t)}, true);`);
+  await syncNow(B); await syncNow(A);
+  assert.equal(await shop(A, `return (await s.getOrder(${JSON.stringify(o)})).order.status;`), 'to_deliver');
+  assert.equal(await shop(A, `return (await s.listTasks())[0].done;`), true);
+  await shop(A, `await s.deleteTask(${JSON.stringify(t)});`);
+  await syncNow(A); await syncNow(B);
+  assert.equal(await shop(B, `return (await s.listTasks()).length;`), 0, 'suppression reçue par B');
 });
 
 await step('Aucune erreur JavaScript', async () => {

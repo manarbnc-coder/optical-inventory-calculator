@@ -14,6 +14,12 @@ Size: about 200 KB of source code. There are **no runtime dependencies and no bu
 
 ---
 
+## v1.8 (step 4): dashboard
+
+- **Accueil** shows, in order: shop information (name, owner, email, phone, address — Paramètres › Informations du magasin), important figures, **Travail en attente** (orders not yet delivered or cancelled, and manual tasks), and the last 10 activities with date and time.
+- **Commandes** tab: simple custom orders (customer, description, dates, status: En attente, En préparation, Prête, À livrer, Livrée, Annulée). No prices or payments.
+- **Before tasks can sync**, run once in Supabase (SQL Editor → New query → Run): `supabase/migrations/2026-12-26-taches.sql`. It deletes and changes nothing.
+
 ## v1.8 (step 3): welcome page and sign-in
 
 - When nobody is signed in on a device, the app opens on the welcome page: **Se connecter** (shop name, city, password, "Mot de passe oublié ?") or **Créer un compte** (with a recovery email). Internal pages are protected.

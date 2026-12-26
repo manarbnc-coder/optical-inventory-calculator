@@ -88,13 +88,13 @@ await step('Préparer un appareil exactement comme en v1.3 (base version 2, comp
 });
 
 let after;
-await step('Ouvrir la v1.4 : base passée en version 3, nouvelles zones ajoutées', async () => {
+await step('Ouvrir la nouvelle version : base passée en version 4 (v1.8 : zone « tâches » ajoutée), nouvelles zones ajoutées', async () => {
   await page.goto(URL + '#/');
   await page.waitForSelector('#sync');
   await page.waitForFunction(() => /Synchronisé/.test(document.querySelector('#sync')?.textContent || ''), null, { timeout: 15000 });
   after = await snapshot();
-  assert.equal(after.version, 3);
-  for (const n of ['products', 'movements', 'customers', 'orders', 'payments', 'prescriptions']) assert.ok(after.stores.includes(n), n);
+  assert.equal(after.version, 4);
+  for (const n of ['products', 'movements', 'customers', 'orders', 'payments', 'prescriptions', 'tasks']) assert.ok(after.stores.includes(n), n);
 });
 
 await step('Toutes les données d’inventaire sont IDENTIQUES (empreinte SHA-256 de chaque zone)', async () => {

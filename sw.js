@@ -17,6 +17,8 @@ const ASSETS = [
   './js/views-flow.js',
   './js/features.js',
   './js/inventory-stock.js',
+  './js/dashboard-rules.js',
+  './js/views-work.js',
   './js/views-inventory-close.js', './js/store.js', './js/ui.js', './js/version.js', './js/views-count.js', './js/views-data.js', './js/views-main.js',
   './js/sync.js', './js/sync-rules.js', './js/views-account.js', './js/views-settings.js', './js/xlsx.js', './js/zip.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',

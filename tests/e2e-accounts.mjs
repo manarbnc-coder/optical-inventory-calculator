@@ -26,7 +26,7 @@ const devices = [];
 async function step(name, fn) {
   stepNo++;
   try { await fn(); results.push(['PASS', name]); } catch (e) {
-    results.push(['FAIL', name, e.message.split('\n')[0]]);
+    results.push(['FAIL', name, e.message.split('\n').slice(0, 6).join(' ')]);
     for (const d of devices) if (!d.page.isClosed()) await d.page.screenshot({ path: `${OUT}/fail-${stepNo}-${d.name}.png` }).catch(() => {});
   }
 }
@@ -124,7 +124,14 @@ await step('Créer le compte du magasin (nom + ville) : les données existantes 
   await p.click('#su-submit');
   assert.match(await dialogText(p), /Déplacer les données/);
   await okDialog(p);
+  // v1.8 : juste après la création du compte, les informations du magasin (pré-remplies)
+  await p.waitForSelector('#si-save');
+  assert.equal(await p.inputValue('#si-name'), 'Optique A', 'nom déjà utilisé sur le tableau de bord gardé (séparé du nom de connexion)');
+  assert.equal(await p.inputValue('#si-email'), STORE.email);
+  await p.fill('#si-owner', 'Responsable Test');
+  await p.click('#si-save');
   await atDashboard(p);
+  assert.match(await p.locator('#shop-owner').textContent(), /Responsable Test/);
   assert.equal(await homeTotal(p), 20);
   await p.waitForFunction(() => /Synchronisé/.test(document.querySelector('#sync')?.textContent || ''));
   const uid = mock.userByStore('Optissimo', 'Tunis').id;
@@ -236,6 +243,9 @@ await step('Autre magasin (Optique du Centre – Sfax) : ne voit rien d’Optiss
   await p.fill('#su-key', 'centre-cle-1');
   await p.fill('#su-key2', 'centre-cle-1');
   await p.click('#su-submit');
+  await p.waitForSelector('#si-save');
+  await p.fill('#si-owner', 'Gérant Centre');
+  await p.click('#si-save');
   await p.waitForSelector('#finish-setup');
   await p.click('#finish-setup');
   await p.waitForSelector('text=Aucun inventaire en cours');
