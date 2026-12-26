@@ -126,3 +126,14 @@ test('calculator export: filtered result, detailed lines add up, pending exclude
   assert.match(filename, /^calcul_Ray-Ban-Medical_1970-01-01-00-00\.xlsx$/);
   writeFileSync('tests/output/calc.xlsx', bytes);
 });
+
+test('index.html autorise exactement le serveur de js/config.js (jamais un serveur de test)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const cfg = readFileSync(new URL('../js/config.js', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const url = (cfg.match(/^export const CLOUD_URL = '([^']*)';/m) || [])[1];
+  const csp = (html.match(/connect-src ([^;"]*)/) || [])[1] || '';
+  const hosts = csp.split(/\s+/).filter((x) => x && x !== "'self'");
+  assert.deepEqual(hosts, url ? [url] : []);
+  assert.ok(!/demo-project/.test(cfg + html), 'adresse du faux serveur de test');
+});
