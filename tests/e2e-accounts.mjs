@@ -47,6 +47,8 @@ const dialogText = (page) => page.locator('dialog').textContent();
 const STORE = { name: 'Optissimo', city: 'Tunis', email: 'contact@optissimo.tn', key: 'cle-secrete-1' };
 const NEW_KEY = 'nouvelle-cle-2';
 
+/** Après connexion : le tableau de bord s'affiche. */
+const atDashboard = (page) => page.waitForSelector('#flow-total');
 async function homeTotal(page) {
   await page.goto(URL + '#/history');   // force un nouvel affichage de l'accueil
   await page.waitForSelector('h1');
@@ -60,7 +62,7 @@ async function syncNow(page) {
   await page.waitForFunction(() => /^Synchronisé$/.test(document.querySelector('#acc-status')?.textContent || ''), null, { timeout: 8000 });
 }
 async function login(page, { name, city, key }) {
-  await page.goto(URL + '#/account');
+  await page.goto(URL + '#/account/login');
   await page.fill('#login-name', name);
   await page.fill('#login-city', city);
   await page.fill('#login-key', key);
@@ -96,14 +98,24 @@ await step('Mise à jour depuis la version 1.2 : les données existantes sont co
     r.onsuccess = () => { r.result.close(); resolve(); };
     r.onerror = () => reject(r.error);
   }));
-  assert.equal(await homeTotal(A.page), 20);
+  // Personne n'est connecté : la page d'accueil s'affiche, et les données de l'appareil sont intactes.
+  await A.page.goto(URL);
+  await A.page.waitForSelector('#welcome');
+  assert.match(await A.page.locator('#welcome').textContent(), /Bienvenue sur OptiStock – Votre magasin d’optique, organisé en un seul endroit\./);
+  assert.equal(await A.page.locator('#tabs').isVisible(), false, 'menu caché');
+  for (const hsh of ['#/', '#/stock', '#/history', '#/settings', '#/count', '#/dashboard']) {
+    await A.page.goto(URL + hsh);
+    await A.page.waitForSelector('#welcome');
+  }
+  const kept = await evalStore(A.page, async (store) => { const d = await store.getSessionData('s1'); return d.entries.reduce((a, e) => a + e.qty, 0); });
+  assert.equal(kept, 20, 'inventaire conservé sur l’appareil');
   assert.equal(mock.requests.length, 0, 'aucun envoi sans compte');
 });
 
 await step('Créer le compte du magasin (nom + ville) : les données existantes sont déplacées dans le magasin', async () => {
   const p = A.page;
-  await p.goto(URL + '#/settings');
-  await p.click('a[href="#/account"]');
+  await p.goto(URL + '#/welcome');
+  await p.click('#welcome-signup');
   await p.fill('#su-name', STORE.name);
   await p.fill('#su-city', STORE.city);
   await p.fill('#su-email', STORE.email);
@@ -112,8 +124,8 @@ await step('Créer le compte du magasin (nom + ville) : les données existantes 
   await p.click('#su-submit');
   assert.match(await dialogText(p), /Déplacer les données/);
   await okDialog(p);
-  await p.waitForSelector('#home-total');
-  assert.equal(await num(p, '#home-total'), 20);
+  await atDashboard(p);
+  assert.equal(await homeTotal(p), 20);
   await p.waitForFunction(() => /Synchronisé/.test(document.querySelector('#sync')?.textContent || ''));
   const uid = mock.userByStore('Optissimo', 'Tunis').id;
   const kinds = mock.storeRows(uid).map((r) => r.kind);
@@ -123,7 +135,7 @@ await step('Créer le compte du magasin (nom + ville) : les données existantes 
 
 await step('Clé trop courte, clés différentes, e-mail incorrect : refusés avant tout envoi', async () => {
   const B = await newDevice('B0');
-  await B.page.goto(URL + '#/account');
+  await B.page.goto(URL + '#/account/signup');
   await B.page.fill('#su-name', 'Test');
   await B.page.fill('#su-city', 'Tunis');
   await B.page.fill('#su-email', 'pas-un-email');
@@ -141,7 +153,7 @@ await step('Clé trop courte, clés différentes, e-mail incorrect : refusés av
 const B = await newDevice('B');
 await step('Un magasin = un seul compte : « optissimo » / « TUNIS » refusé', async () => {
   const p = B.page;
-  await p.goto(URL + '#/account');
+  await p.goto(URL + '#/account/signup');
   await p.fill('#su-name', '  optissimo ');
   await p.fill('#su-city', 'TUNIS');
   await p.fill('#su-email', 'autre@example.com');
@@ -160,8 +172,8 @@ await step('Mauvaise clé refusée', async () => {
 
 await step('Téléphone B (nouveau) : connexion → mêmes données que A', async () => {
   await login(B.page, { name: 'OPTISSIMO', city: 'tunis', key: STORE.key });
-  await B.page.waitForSelector('#home-total');
-  assert.equal(await num(B.page, '#home-total'), 20);
+  await atDashboard(B.page);
+  assert.equal(await homeTotal(B.page), 20);
   assert.match(await B.page.locator('#sync').textContent(), /Optissimo – Tunis/);
 });
 
@@ -217,7 +229,7 @@ await step('Les deux téléphones changent la même ligne : la dernière modific
 const C = await newDevice('C');
 await step('Autre magasin (Optique du Centre – Sfax) : ne voit rien d’Optissimo et ne peut rien y écrire', async () => {
   const p = C.page;
-  await p.goto(URL + '#/account');
+  await p.goto(URL + '#/account/signup');
   await p.fill('#su-name', 'Optique du Centre');
   await p.fill('#su-city', 'Sfax');
   await p.fill('#su-email', 'centre@example.com');
@@ -246,19 +258,19 @@ await step('Déconnexion de B : données retirées du téléphone, puis retrouv�
   await p.click('#logout');
   assert.match(await dialogText(p), /retirées de cet appareil/);
   await okDialog(p);
-  await p.waitForSelector('#login-name');
+  await p.waitForSelector('#welcome');
   const n = await evalStore(p, async (store) => (await store.listSessions()).length);
   assert.equal(n, 0);
   assert.equal(await p.locator('#sync').isHidden(), true);
   await login(p, STORE);
-  await p.waitForSelector('#home-total');
-  assert.equal(await num(p, '#home-total'), 27);
+  await atDashboard(p);
+  assert.equal(await homeTotal(p), 27);
 });
 
 const D = await newDevice('D');
 await step('Clé oubliée : lien envoyé à l’e-mail du magasin, nouvelle clé, connexion', async () => {
   const p = D.page;
-  await p.goto(URL + '#/account');
+  await p.goto(URL + '#/account/login');
   await p.click('#forgot-link');
   await p.fill('#fg-name', 'Optissimo');
   await p.fill('#fg-city', 'Tunis');
@@ -274,8 +286,8 @@ await step('Clé oubliée : lien envoyé à l’e-mail du magasin, nouvelle clé
   await p.fill('#rs-key', NEW_KEY);
   await p.fill('#rs-key2', NEW_KEY);
   await p.click('#rs-submit');
-  await p.waitForSelector('#home-total');
-  assert.equal(await num(p, '#home-total'), 27);
+  await atDashboard(p);
+  assert.equal(await homeTotal(p), 27);
   assert.equal(mock.userByStore('Optissimo', 'Tunis').password, NEW_KEY);
 });
 
@@ -302,14 +314,9 @@ const F = await newDevice('F');
 await step('Téléphone qui a déjà ses propres données : sauvegarde obligatoire + REMPLACER avant la connexion', async () => {
   const p = F.page;
   await p.goto(URL);
-  await p.waitForSelector('#finish-setup');
-  await p.fill('#shop-name', 'Magasin F');
-  await p.fill('textarea', 'Marque\nOakley');
-  await p.click('text=Ajouter la liste');
-  await okDialog(p);
-  await p.waitForTimeout(200);
-  await p.click('#finish-setup');
-  await p.waitForSelector('text=Aucun inventaire en cours');
+  await p.waitForSelector('#welcome');
+  // Données créées sur ce téléphone avec une ancienne version (sans compte)
+  await evalStore(p, async (store) => { await store.saveSettings({ shopName: 'Magasin F', setupDone: true }); await store.addBrands(['Oakley']); });
   await login(p, { ...STORE, key: NEW_KEY });
   assert.match(await dialogText(p), /REMPLACÉES/);
   await okDialog(p);
@@ -319,8 +326,8 @@ await step('Téléphone qui a déjà ses propres données : sauvegarde obligatoi
   await dl.saveAs(`${OUT}/avant-connexion.json`);
   await p.fill('#confirm-word', 'remplacer');
   await p.click('dialog button[type=submit]');
-  await p.waitForSelector('#home-total');
-  assert.equal(await num(p, '#home-total'), 27);
+  await atDashboard(p);
+  assert.equal(await homeTotal(p), 27);
   const brands = await evalStore(p, async (store) => (await store.listBrands()).map((b) => b.name));
   assert.ok(!brands.includes('Oakley'), 'les données locales sont remplacées, pas mélangées');
 });
@@ -329,7 +336,7 @@ const G = await newDevice('G');
 await step('Confirmation de l’e-mail exigée : connexion refusée avant, acceptée après le lien', async () => {
   mock.confirmEmails = true;
   const p = G.page;
-  await p.goto(URL + '#/account');
+  await p.goto(URL + '#/account/signup');
   await p.fill('#su-name', 'Vision Plus');
   await p.fill('#su-city', 'Sousse');
   await p.fill('#su-email', 'vision@example.com');
@@ -349,6 +356,26 @@ await step('Confirmation de l’e-mail exigée : connexion refusée avant, accep
   await login(p, { name: 'Vision Plus', city: 'Sousse', key: 'vision-cle-1' });
   await p.waitForSelector('#finish-setup');
   assert.match(await p.locator('#sync').textContent(), /Vision Plus – Sousse/);
+});
+
+await step('Connecté : la page d’accueil renvoie au tableau de bord ; captures de la page d’accueil', async () => {
+  await A.page.goto(URL + '#/welcome');
+  await A.page.waitForSelector('#flow-total');
+  assert.equal(await A.page.locator('#tabs').isVisible(), true);
+  const W = await newDevice('W');
+  await W.page.goto(URL);
+  await W.page.waitForSelector('#welcome');
+  await W.page.screenshot({ path: `${OUT}/welcome-phone.png` });
+  await W.page.goto(URL + '#/account/login');
+  await W.page.waitForSelector('#login-name');
+  assert.match(await W.page.locator('#view').textContent(), /Mot de passe oublié \?/);
+  await W.page.screenshot({ path: `${OUT}/login-phone.png` });
+  await W.page.setViewportSize({ width: 1280, height: 800 });
+  await W.page.goto(URL + '#/welcome');
+  await W.page.waitForSelector('#welcome');
+  assert.equal(await W.page.locator('#tabs').isVisible(), false, 'pas de menu sur ordinateur non plus');
+  assert.equal(await W.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+  await W.page.screenshot({ path: `${OUT}/welcome-desktop.png` });
 });
 
 await step('Aucune autre adresse contactée, aucune erreur JavaScript', async () => {

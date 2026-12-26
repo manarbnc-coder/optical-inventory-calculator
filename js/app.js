@@ -4,7 +4,7 @@ import { h, fill, showError, state, toast } from './ui.js';
 import { homeView, newView, historyView, sessionView, calcView } from './views-main.js';
 import { countView, locationView } from './views-count.js';
 import { setupView, settingsView, brandsView, locationsView, classesView } from './views-settings.js';
-import { accountView, forgotView, resetView, renderSyncBar, setRecoverySession } from './views-account.js';
+import { accountView, forgotView, resetView, renderSyncBar, setRecoverySession, welcomeView, loginPageView, signupPageView } from './views-account.js';
 import * as sync from './sync.js';
 import { onRecordedWrite } from './db.js';
 import { readAuthHash, cloudEnabled } from './cloud.js';
@@ -31,6 +31,9 @@ const routes = [
   [/^\/settings\/brands$/, brandsView, 'settings'],
   [/^\/settings\/locations$/, locationsView, 'settings'],
   [/^\/settings\/classes$/, classesView, 'settings'],
+  [/^\/welcome$/, welcomeView, 'public'],
+  [/^\/account\/login$/, loginPageView, 'public'],
+  [/^\/account\/signup$/, signupPageView, 'public'],
   [/^\/account$/, accountView, 'settings'],
   [/^\/account\/forgot$/, forgotView, 'settings'],
   [/^\/account\/reset$/, resetView, 'settings'],
@@ -60,6 +63,8 @@ if (!FULL_SHOP) {
   for (const r of routes) if (r[2] === 'sales' || r[2] === 'clients') r[1] = underUpdateView;
 }
 
+// Pages ouvertes sans être connecté (accueil, connexion, création, mot de passe oublié, nouveau mot de passe).
+const PUBLIC = /^\/(welcome|account\/(login|signup|forgot|reset))$/;
 const view = document.getElementById('view');
 let renderId = 0;
 
@@ -68,7 +73,12 @@ async function render() {
   let [path, qs] = (location.hash.replace(/^#/, '') || '/dashboard').split('?');
   try { path = decodeURIComponent(path || '/'); } catch { path = '/'; }
   const query = Object.fromEntries(new URLSearchParams(qs || ''));
-  if (!state.settings.setupDone && path !== '/setup' && !path.startsWith('/settings') && !path.startsWith('/account')) path = '/setup';
+  // Personne n'est connecté sur cet appareil : seules les pages d'accueil et de connexion sont ouvertes.
+  const signedOut = cloudEnabled() && !sync.getAccount();
+  document.body.classList.toggle('signed-out', signedOut);
+  if (signedOut && !PUBLIC.test(path)) { path = '/welcome'; history.replaceState(null, '', `${location.pathname}${location.search}#/welcome`); }
+  else if (!signedOut && (path === '/welcome' || path === '/account/login' || path === '/account/signup')) path = '/dashboard';
+  if (!signedOut && !state.settings.setupDone && path !== '/setup' && !path.startsWith('/settings') && !path.startsWith('/account')) path = '/setup';
   const match = routes.find(([re]) => re.test(path)) || routes[0];
   const params = path.match(match[0])?.slice(1) || [];
   try {
@@ -119,10 +129,10 @@ function handleAuthHash() {
   if (!cloudEnabled()) return false;
   const auth = readAuthHash(location.hash);
   if (!auth) return false;
-  let target = '#/account';
+  let target = sync.getAccount() ? '#/account' : '#/account/login';
   if (auth.error) setTimeout(() => showError(Object.assign(new Error(`Lien refusé : ${auth.error}. Demandez un nouveau lien.`), { name: 'CloudError' })), 0);
   else if (auth.type === 'recovery' && auth.session) { setRecoverySession(auth.session); target = '#/account/reset'; }
-  else setTimeout(() => toast('Adresse e-mail confirmée. Connectez-vous avec le nom du magasin, la ville et la clé.'), 0);
+  else setTimeout(() => toast('Adresse e-mail confirmée. Connectez-vous avec le nom du magasin, la ville et le mot de passe.'), 0);
   history.replaceState(null, '', location.pathname + location.search + target);
   render();
   return true;

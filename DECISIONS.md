@@ -158,6 +158,17 @@ Your request: when an inventory is closed, its counted quantities must become th
 | 89 | While reopened, the normal inventory screens work again: add, correct, delete lines, reopen a location. The "déjà compté ?" question applies to sales and entries again. | Same rules as any open inventory; no second editing system. |
 | 90 | **The stock does not change when reopening.** At the new close, the same correction line is **recalculated** (counted − what the count had seen at the FIRST close). Sales made between the two closes and during the reopen stay counted. | Answer to "what happens to the stock after a reopen": no duplicates, nothing overwritten. Tested on one and two devices. |
 
+## OptiStock — welcome page and sign-in (branch `step3-welcome`, v1.8.0, step 3 of the update)
+
+| # | Decision | Why |
+|---|---|---|
+| 91 | **Replaces the old rule "no login when opening the app"**: when nobody is signed in on a device, the app opens on a **welcome page** (OptiStock, "Bienvenue sur OptiStock – Votre magasin d’optique, organisé en un seul endroit.", Se connecter / Créer un compte). Every internal page redirects there; the menu is hidden. | Your request (welcome page, protected pages) and your answer 1. Text in French (default language). |
+| 92 | **Same account system as before** (Supabase): sign in with shop name + city + password; sign up adds a recovery email; "Mot de passe oublié ?" sends a link to that email. No second system, nothing stored in plain text, no fake login. "Clé" is now called "Mot de passe" everywhere. | Your answers 2–4. |
+| 93 | **You stay signed in** until "Se déconnecter"; a signed-in device opens directly on Accueil, also without Internet. After signing in, the app opens the dashboard. Signing out returns to the welcome page. | Your answer 5; counting must keep working offline. |
+| 94 | **A device with data that is not signed in keeps its data.** It shows the welcome page; signing in then follows the existing protections: empty shop → the device's data moves to the shop; shop with data → a backup is required and "REMPLACER" must be typed before anything is replaced. Tested with an inventory created by version 1.2. | "My existing inventory data must not disappear." |
+| 95 | **Restoring a backup now requires being signed in** (Paramètres is an internal page). | Consequence of protecting all internal pages. |
+| 96 | Installations without a configured account server (development copies only; the live app always has one) run locally without the welcome page. Tests of the inventory and stock run that way; tests of accounts run against a fake server. Never against the real shop data. | The guard needs an account server to sign in to; tests must not touch real data. |
+
 ## Verified by tests
 
 Calculations:

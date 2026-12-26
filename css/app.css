@@ -199,3 +199,14 @@ fieldset.counted-q .radio { display: flex; align-items: center; gap: .4rem; padd
 .table.compact th, .table.compact td { padding: 6px 5px; }
 .table.compact th { font-size: .72rem; text-transform: none; letter-spacing: 0; white-space: normal; line-height: 1.15; }
 .table.compact td small { white-space: nowrap; }
+
+/* v1.8 : page d'accueil et connexion (personne n'est connecté sur l'appareil) */
+body.signed-out .tabs, body.signed-out #sync { display: none !important; }
+body.signed-out { padding-left: 0 !important; }
+body.signed-out .view { padding-top: 16px; padding-bottom: 32px; max-width: 520px; margin: 0 auto; }
+.welcome { min-height: 80vh; display: flex; flex-direction: column; justify-content: center; gap: 18px; text-align: center; }
+.welcome-brand { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.welcome-brand h1 { margin: 0; font-size: 2.2rem; color: var(--primary); }
+.welcome-text { font-size: 1.15rem; margin: 0 auto; max-width: 26em; }
+.welcome-actions { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.welcome-actions .btn { width: 100%; justify-content: center; }

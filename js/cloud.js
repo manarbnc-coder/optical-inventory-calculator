@@ -90,7 +90,7 @@ export async function signIn(email, key) {
     if (/email not confirmed|email_not_confirmed/i.test(e.message + e.code)) {
       throw new CloudError('L’adresse e-mail du magasin n’est pas encore confirmée : ouvrez le lien reçu par e-mail, puis réessayez.', e);
     }
-    if (e.status === 400 || /invalid/i.test(e.code)) throw new CloudError('Nom du magasin, ville ou clé incorrects.', e);
+    if (e.status === 400 || /invalid/i.test(e.code)) throw new CloudError('Nom du magasin, ville ou mot de passe incorrects.', e);
     if (e.status === 429) throw new CloudError('Trop d’essais. Patientez quelques minutes avant de réessayer.', e);
     throw e;
   }

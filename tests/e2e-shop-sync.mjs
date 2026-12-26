@@ -39,10 +39,8 @@ async function syncNow(d) {
 }
 async function login(d) {
   await d.page.goto(URL);
-  await d.page.waitForSelector('#finish-setup');
-  await d.page.click('#finish-setup');
-  await d.page.waitForSelector('text=Aucun inventaire en cours');
-  await d.page.goto(URL + '#/account');
+  await d.page.waitForSelector('#welcome');
+  await d.page.goto(URL + '#/account/login');
   await d.page.fill('#login-name', 'Optique Test');
   await d.page.fill('#login-city', 'Sousse');
   await d.page.fill('#login-key', 'cle-du-magasin-1');
@@ -50,6 +48,10 @@ async function login(d) {
   await d.page.waitForFunction(() => /Synchronisé/.test((document.querySelector('#acc-status')?.textContent || '') + (document.querySelector('#sync')?.textContent || '')) || !!document.querySelector('dialog[open]'));
   if (await d.page.locator('dialog[open]').count()) await d.page.locator('dialog[open] .row.end .btn').last().click();
   await d.page.waitForFunction(() => /Synchronisé/.test((document.querySelector('#acc-status')?.textContent || '') + (document.querySelector('#sync')?.textContent || '')));
+  // Nouveau magasin : l'écran de configuration rapide s'affiche une seule fois.
+  await d.page.goto(URL + '#/');
+  await d.page.waitForSelector('#finish-setup, #view h1');
+  if (await d.page.locator('#finish-setup').count()) { await d.page.click('#finish-setup'); await d.page.waitForSelector('text=Aucun inventaire en cours'); }
 }
 const stockOf = (d, pid) => shop(d, `return (await s.getProduct(${JSON.stringify(pid)})).stock;`);
 

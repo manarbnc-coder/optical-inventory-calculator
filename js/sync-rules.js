@@ -89,8 +89,8 @@ export function checkStoreForm({ name, city, email, key, key2 }) {
   if (!cleanStorePart(city)) errors.city = 'Indiquez la ville.';
   else if (cleanStorePart(city).length > 80) errors.city = '80 caractères au maximum.';
   if (email !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) errors.email = 'Adresse e-mail incorrecte.';
-  if (key !== undefined && String(key).length < 8) errors.key = 'La clé doit contenir au moins 8 caractères.';
+  if (key !== undefined && String(key).length < 8) errors.key = 'Le mot de passe doit contenir au moins 8 caractères.';
   else if (key !== undefined && String(key).length > 72) errors.key = '72 caractères au maximum.';
-  if (key2 !== undefined && key2 !== key) errors.key2 = 'Les deux clés ne sont pas identiques.';
+  if (key2 !== undefined && key2 !== key) errors.key2 = 'Les deux mots de passe ne sont pas identiques.';
   return errors;
 }

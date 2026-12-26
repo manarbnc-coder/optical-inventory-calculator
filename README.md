@@ -14,6 +14,12 @@ Size: about 200 KB of source code. There are **no runtime dependencies and no bu
 
 ---
 
+## v1.8 (step 3): welcome page and sign-in
+
+- When nobody is signed in on a device, the app opens on the welcome page: **Se connecter** (shop name, city, password, "Mot de passe oublié ?") or **Créer un compte** (with a recovery email). Internal pages are protected.
+- Devices already signed in open directly; you stay signed in until "Se déconnecter".
+- Tests: inventory/stock suites run on a copy with an empty `js/config.js` (local mode); account suites (`e2e-accounts`, `e2e-upgrade`, `e2e-shop-sync`) on a copy configured with `node tools/configure-cloud.mjs https://demo-project.supabase.co sb_publishable_TESTKEY` (fake server).
+
 ## v1.7 (step 1): inventory → stock
 
 - Closing an inventory shows **Compté / En stock / Nouveau / Écart**, then updates the stock in one step. Closing again never doubles anything.

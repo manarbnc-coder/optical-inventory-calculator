@@ -151,7 +151,7 @@ await step('Déconnexion : les données du magasin quittent l’appareil, l’or
   await page.goto(URL + '#/account');
   await page.click('#logout');
   await okDialog();
-  await page.waitForSelector('#login-name');
+  await page.waitForSelector('#welcome');
   const s = await snapshot();
   assert.equal(s.entries.length, 0);
   const rx = await page.evaluate(async () => { const { tx, req } = await import('./js/db.js'); return tx('prescriptions', 'readonly', (s) => req(s.prescriptions.count())); });
@@ -162,22 +162,18 @@ await step('Restaurer une ancienne sauvegarde VERSION 1 : acceptée, inventaire 
   const v1data = { settings: { shopName: 'Optissimo – Tunis', targets: T, types: Y }, brands: data.brands, locations: data.locations, sessions: data.sessions, progress: data.progress, entries: data.entries };
   const v1 = { format: 'optical-inventory-backup', version: 1, createdAt: '2026-12-23T10:00:00.000Z', sha256: hash(v1data), data: v1data };
   writeFileSync(`${OUT}/ancienne-v1.json`, JSON.stringify(v1));
+  // Depuis v1.8, l'écran Paramètres demande d'être connecté : on vérifie ici la restauration elle-même
+  // (validation de l'ancienne sauvegarde puis remplacement), l'écran de restauration est testé dans e2e-data.
   await page.goto(URL);
-  await page.waitForSelector('#finish-setup');
-  await page.click('#finish-setup');
-  await page.waitForSelector('text=Aucun inventaire en cours');
-  await page.goto(URL + '#/settings');
-  await page.waitForSelector('#backup');
-  await page.screenshot({ path: `${OUT}/upgrade-before-restore.png` });
-  await page.locator('#restore-file').setInputFiles(`${OUT}/ancienne-v1.json`);
-  // Cet ordinateur a une ordonnance : la restauration demande REMPLACER puis une sauvegarde de sécurité.
-  await page.waitForSelector('#confirm-word');
-  assert.match(await page.locator('dialog').textContent(), /ordonnances déjà enregistrées sur cet ordinateur sont conservées/);
-  await page.fill('#confirm-word', 'REMPLACER');
-  await page.click('dialog button[type=submit]');
-  await page.waitForSelector('#dl-save');
-  const [safety] = await Promise.all([page.waitForEvent('download'), page.click('#dl-save')]);
-  assert.match(safety.suggestedFilename(), /^sauvegarde-avant-restauration_/);
+  await page.waitForSelector('#welcome');
+  const res = await page.evaluate(async (text) => {
+    const b = await import('./js/backup.js');
+    const parsed = JSON.parse(text);
+    const sum = await b.validateBackup(parsed);
+    await (await import('./js/store.js')).replaceAllData(parsed.data);
+    return !!sum;
+  }, JSON.stringify(v1));
+  assert.ok(res, 'ancienne sauvegarde acceptée');
   const count = () => page.evaluate(async () => { const { tx, req } = await import('./js/db.js'); return tx('entries', 'readonly', (s) => req(s.entries.count())); });
   for (let i = 0; i < 50 && (await count()) !== 301; i++) await page.waitForTimeout(200);
   const s = await snapshot();
@@ -189,9 +185,7 @@ await step('Restaurer une ancienne sauvegarde VERSION 1 : acceptée, inventaire 
 await step('Serveur pas encore mis à jour : l’inventaire passe quand même, le reste attend avec un message clair', async () => {
   mock.oldServer = true;
   const uid2 = mock.addUser({ name: 'Ancien Serveur', city: 'Sfax' }, 'old@example.com', 'cle-ancienne-1');
-  await page.goto(URL + '#/account');
-  await page.click('#logout').catch(() => {});
-  if (await page.locator('dialog').count()) await okDialog();
+  await page.goto(URL + '#/account/login');
   await page.waitForSelector('#login-name');
   await page.fill('#login-name', 'Ancien Serveur'); await page.fill('#login-city', 'Sfax'); await page.fill('#login-key', 'cle-ancienne-1');
   await page.click('#login-submit');
